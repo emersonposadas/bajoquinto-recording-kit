@@ -14,9 +14,9 @@ for index, value in ipairs(values) do
     assert(ARDOUR.LuaAPI.set_processor_param(eq, index - 1, value), 'No se pudo configurar ACE EQ')
 end
 eq:activate()
-instrument:monitoring_control():set_value(ARDOUR.MonitorChoice.MonitorInput, PBD.GroupControlDisposition.NoGroup)
+instrument:monitoring_control():set_value(ARDOUR.MonitorChoice.MonitorDisk, PBD.GroupControlDisposition.NoGroup)
 ARDOUR.LuaAPI.usleep(200000)
-assert(instrument:monitoring_control():get_value() == ARDOUR.MonitorChoice.MonitorInput, 'No se activó Monitorizar entrada')
+assert(instrument:monitoring_control():get_value() == ARDOUR.MonitorChoice.MonitorDisk, 'No se activó Monitorizar disco')
 s:save_state('')
 close_session()
 quit()

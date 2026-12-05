@@ -138,3 +138,6 @@ Los comandos son objetivos del proyecto, no herramientas ya existentes. Añadir 
 ## 10. Inicio de trabajo para Codex
 Lee este archivo completo. Empieza exclusivamente por la fase de auditoría y por inspeccionar el directorio de trabajo. Si el hardware o software no está disponible, registra qué falta y prepara pruebas locales sin inventar resultados. Presenta hallazgos y plan de implementación por etapas; continúa con el MVP no destructivo cuando sea viable. No declares configurado, calibrado o sincronizado aquello que no hayas verificado. Mantén un registro breve de decisiones y pruebas en README o un archivo de estado del proyecto.
 
+
+## Plantilla básica vigente de la CLI
+Para sesiones nuevas, la petición actual del usuario prevalece sobre los objetivos iniciales: acompañamiento −12,10 dB, instrumento y Master a 0 dB, ACE EQ según README y monitorización de disco para escucha directa por hardware. Ambas pistas al Master; Master solo a L/R de `config/routing.json` privado. Conservar los cinco segundos iniciales de la CLI. No copiar tomas ni datos privados a una plantilla pública. La ganancia física, Direct Monitor y la calibración no se automatizan.

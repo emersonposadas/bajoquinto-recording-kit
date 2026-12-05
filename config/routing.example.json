@@ -1,4 +1,5 @@
 {
   "backend": "JACK",
-  "instrument_input": "PUERTO_DE_INSTRUMENTO"
+  "instrument_input": "PUERTO_DE_INSTRUMENTO",
+  "master_outputs": ["SALIDA_IZQUIERDA", "SALIDA_DERECHA"]
 }

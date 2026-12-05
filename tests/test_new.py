@@ -16,7 +16,7 @@ class NewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='bajo quinto ñ ') as tmp:
             root = Path(tmp)
             routing = root / 'routing.json'
-            routing.write_text(json.dumps({'backend': 'JACK', 'instrument_input': 'test-device:input'}))
+            routing.write_text(json.dumps({'backend': 'JACK', 'instrument_input': 'test-device:input', 'master_outputs': ['test-device:left', 'test-device:right']}))
             env = dict(os.environ, STUDIO_ROUTING_CONFIG=str(routing))
             for channels, rate in [(1, 44100), (2, 48000)]:
                 source = root / f'original {channels}.wav'
@@ -35,13 +35,23 @@ class NewTests(unittest.TestCase):
                 self.assertFalse(route.findall("./IO[@direction='Input']/Port/ExtConnection"))
                 instrument = session.find("./Routes/Route[@name='Bajo_Quinto']/IO[@direction='Input']")
                 monitor = session.find("./Routes/Route[@name='Bajo_Quinto']/Controllable[@name='monitor']")
-                self.assertIn('MonitorInput', monitor.get('monitoring', '').split(','))
-                self.assertEqual(monitor.get('value'), '1', monitor.attrib)
+                self.assertIn('MonitorDisk', monitor.get('monitoring', '').split(','))
+                self.assertEqual(monitor.get('value'), '2', monitor.attrib)
                 connections = instrument.findall('./Port/ExtConnection')
                 self.assertEqual(len(connections), 1)
                 self.assertEqual(connections[0].get('other'),
                                  'test-device:input')
                 self.assertEqual(connections[0].get('for'), 'JACK')
+                self.assertEqual(len(session.findall('./Routes/Route')), 3)
+                instrument_playlist = session.find("./Playlists/Playlist[@id='" + session.find("./Routes/Route[@name='Bajo_Quinto']").get('audio-playlist') + "']")
+                self.assertFalse(instrument_playlist.findall('Region'))
+                master_ports = session.findall("./Routes/Route[@name='Master']/IO[@direction='Output']/Port")
+                self.assertEqual([[c.get('other') for c in port] for port in master_ports],
+                                 [['test-device:left'], ['test-device:right']])
+                for track_name in ('Cancion_Original', 'Bajo_Quinto'):
+                    ports = session.findall(f"./Routes/Route[@name='{track_name}']/IO[@direction='Output']/Port")
+                    self.assertEqual([[c.get('other') for c in port] for port in ports],
+                                     [['Master/audio_in 1'], ['Master/audio_in 2']])
                 regions = playlist.findall('Region')
                 self.assertEqual(len(regions), 1)
                 region = regions[0]
@@ -50,7 +60,7 @@ class NewTests(unittest.TestCase):
                 self.assertEqual(region.get('length'), 'a28224000@a1411200000')
                 self.assertEqual(region.get('start'), 'a0')
                 gain = route.find("./Processor[@type='amp']/Controllable").get('value')
-                self.assertAlmostEqual(20 * math.log10(float(gain)), -6, places=4)
+                self.assertAlmostEqual(20 * math.log10(float(gain)), -12.101290773090884, places=4)
                 self.assertFalse(route.findall("./Processor[@type='lv2']"))
                 instrument_route = session.find("./Routes/Route[@name='Bajo_Quinto']")
                 eq = instrument_route.find("./Processor[@unique-id='urn:ardour:a-eq']")

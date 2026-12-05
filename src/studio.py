@@ -133,7 +133,12 @@ def configure_inputs(session):
     if not config_path.is_file():
         raise RuntimeError('Configura config/routing.json a partir del ejemplo antes de crear la sesión.')
     config = json.loads(config_path.read_text())
-    if config.get('backend') != 'JACK' or not config.get('instrument_input'):
+    if (config.get('backend') != 'JACK' or not isinstance(config.get('instrument_input'), str)
+            or not config['instrument_input'].strip()
+            or not isinstance(config.get('master_outputs'), list)
+            or len(config['master_outputs']) != 2
+            or any(not isinstance(port, str) or not port.strip() for port in config['master_outputs'])
+            or len(set(config['master_outputs'])) != 2):
         raise RuntimeError('Configuración de entrada JACK/PipeWire inválida.')
     tree = ET.parse(session)
     root = tree.getroot()
@@ -151,6 +156,28 @@ def configure_inputs(session):
             if name == 'Bajo_Quinto':
                 ET.SubElement(port, 'ExtConnection', {
                     'for': config['backend'], 'other': config['instrument_input']})
+    # Reconstruir únicamente las conexiones de la sesión nueva.
+    master = root.find("./Routes/Route[@name='Master']")
+    master_inputs = master.findall("./IO[@direction='Input']/Port")
+    master_outputs = master.findall("./IO[@direction='Output']/Port")
+    if len(master_inputs) != 2 or len(master_outputs) != 2:
+        raise RuntimeError('Master debe ser estéreo.')
+    for port in master_inputs + master_outputs:
+        for connection in list(port):
+            if connection.tag in ('Connection', 'ExtConnection'):
+                port.remove(connection)
+    for port, target in zip(master_outputs, config['master_outputs']):
+        ET.SubElement(port, 'ExtConnection', {'for': 'JACK', 'other': target})
+    for name in ('Cancion_Original', 'Bajo_Quinto'):
+        ports = root.findall(f"./Routes/Route[@name='{name}']/IO[@direction='Output']/Port")
+        if len(ports) != 2:
+            raise RuntimeError(f'Salida estéreo requerida: {name}')
+        for port, target in zip(ports, master_inputs):
+            for connection in list(port):
+                if connection.tag in ('Connection', 'ExtConnection'):
+                    port.remove(connection)
+            ET.SubElement(port, 'Connection', {'other': target.get('name')})
+            ET.SubElement(target, 'Connection', {'other': port.get('name')})
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     shutil.copy2(session, session.with_name(session.name + '.' + stamp + '.bak'))
     pending = session.with_suffix('.studio.tmp')
@@ -188,13 +215,13 @@ def finish(project, name):
         shutil.copy2(instructions, backup)
     instructions.write_text(
         'Sesión Ardour creada en session/: dos pistas y Master, 48 kHz.\n'
-        'Referencia copiada en Cancion_Original a 5 s, fader −6 dB, sin efectos.\n'
-        'Entrada guardada según configuración privada JACK/PipeWire.\n'
-        'Bajo_Quinto: Monitorizar entrada activado por software; apagar Direct Monitor para evitar duplicación.\n'
+        'Referencia copiada en Cancion_Original a 5 s, fader −12,10 dB, sin efectos.\n'
+        'Entrada y salidas Master guardadas según configuración privada JACK/PipeWire.\n'
+        'Bajo_Quinto: Monitorizar disco; activar Direct Monitor físicamente para escuchar la entrada sin duplicación.\n'
         'Cancion_Original sin entradas físicas. Verificar medidor y salida Master antes de grabar.\n'
         'Bajo_Quinto incluye ACE EQ activo con ajustes iniciales; referencia sin efectos.\n'
-        'No se verificó hardware ni sincronía.\n', encoding='utf-8')
-    print(f'Sesión Ardour creada: {session}\nReferencia importada en Cancion_Original: 5 s, −6 dB, sin efectos.')
+        'Ganancia física de entrada manual: comprobar picos de −12 a −6 dBFS. No se verificó hardware ni sincronía.\n', encoding='utf-8')
+    print(f'Sesión Ardour creada: {session}\nReferencia importada en Cancion_Original: 5 s, −12,10 dB, sin efectos.')
 
 
 def create(args):
