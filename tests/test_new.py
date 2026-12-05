@@ -1,0 +1,92 @@
+import os
+import json
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from src.studio import main
+
+CLI = Path(__file__).resolve().parents[1] / 'studio'
+
+class NewTests(unittest.TestCase):
+    def test_audio_and_pwd(self):
+        with tempfile.TemporaryDirectory(prefix='bajo quinto ñ ') as tmp:
+            root = Path(tmp)
+            routing = root / 'routing.json'
+            routing.write_text(json.dumps({'backend': 'JACK', 'instrument_input': 'test-device:input'}))
+            env = dict(os.environ, STUDIO_ROUTING_CONFIG=str(routing))
+            for channels, rate in [(1, 44100), (2, 48000)]:
+                source = root / f'original {channels}.wav'
+                subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                                'sine=frequency=440:duration=0.1', '-ac', str(channels),
+                                '-ar', str(rate), str(source)], check=True)
+                original = source.read_bytes()
+                name = f'Proyecto ñ {channels}'
+                command = [str(CLI), 'new', str(source), '--name', name]
+                result = subprocess.run(command, cwd=root, capture_output=True, text=True, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((root/name/'session'/(name + '.ardour')).is_file())
+                session = ET.parse(root/name/'session'/(name + '.ardour')).getroot()
+                route = session.find("./Routes/Route[@name='Cancion_Original']")
+                playlist = session.find("./Playlists/Playlist[@id='" + route.get('audio-playlist') + "']")
+                self.assertFalse(route.findall("./IO[@direction='Input']/Port/ExtConnection"))
+                instrument = session.find("./Routes/Route[@name='Bajo_Quinto']/IO[@direction='Input']")
+                monitor = session.find("./Routes/Route[@name='Bajo_Quinto']/Controllable[@name='monitor']")
+                self.assertIn('MonitorInput', monitor.get('monitoring', '').split(','))
+                self.assertEqual(monitor.get('value'), '1', monitor.attrib)
+                connections = instrument.findall('./Port/ExtConnection')
+                self.assertEqual(len(connections), 1)
+                self.assertEqual(connections[0].get('other'),
+                                 'test-device:input')
+                self.assertEqual(connections[0].get('for'), 'JACK')
+                regions = playlist.findall('Region')
+                self.assertEqual(len(regions), 1)
+                region = regions[0]
+                self.assertEqual(region.get('channels'), str(channels))
+                # Superclock serializado y comprobado por Ardour 9: 282240000 ticks/s.
+                self.assertEqual(region.get('length'), 'a28224000@a1411200000')
+                self.assertEqual(region.get('start'), 'a0')
+                gain = route.find("./Processor[@type='amp']/Controllable").get('value')
+                self.assertAlmostEqual(20 * math.log10(float(gain)), -6, places=4)
+                self.assertFalse(route.findall("./Processor[@type='lv2']"))
+                instrument_route = session.find("./Routes/Route[@name='Bajo_Quinto']")
+                eq = instrument_route.find("./Processor[@unique-id='urn:ardour:a-eq']")
+                self.assertIsNotNone(eq)
+                self.assertEqual(eq.get('active'), '1')
+                expected_eq = dict(zip(
+                    ['freql','gl','freq1','g1','bw1','freq2','g2','bw2','freq3','g3','bw3',
+                     'freq4','g4','bw4','freqh','gh','master','filtogl','filtog1','filtog2',
+                     'filtog3','filtog4','filtogh','enable'],
+                    [70,-2,300,-1.5,1.2,1000,0,1,1800,1.5,1.2,6000,0,1,7500,-1,-1,1,1,1,1,1,1,1]))
+                actual_eq = {e.get('symbol'): float(e.get('value')) for e in eq.findall('./lv2/Port')}
+                self.assertEqual(set(actual_eq), set(expected_eq))
+                for symbol, value in expected_eq.items():
+                    self.assertAlmostEqual(actual_eq[symbol], value, places=5)
+                processors = instrument_route.findall('Processor')
+                amp = instrument_route.find("./Processor[@type='amp']")
+                self.assertLess(processors.index(eq), processors.index(amp))
+
+                media = list((root/name/'session'/'interchange').glob('*/audiofiles/studio_backing.wav'))
+                self.assertEqual(len(media), 1)
+                self.assertEqual(media[0].read_bytes(), (root/name/'backing.wav').read_bytes())
+                for port in route.findall("./IO[@direction='Output']/Port"):
+                    self.assertTrue(port.find('Connection').get('other').startswith('Master/'))
+                report = json.loads((root/name/'format.json').read_text())
+                self.assertEqual(report['streams'][0]['channels'], channels)
+                self.assertEqual(report['streams'][0]['sample_rate'], '48000')
+                self.assertEqual(report['streams'][0]['codec_name'], 'pcm_f32le')
+                self.assertEqual(source.read_bytes(), original)
+                self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
+
+    def test_cookie_options(self):
+        for options, expected in [([], 'firefox'), (['--no-cookies'], None),
+                                  (['--cookies-from-browser', 'firefox:perfil'], 'firefox:perfil')]:
+            with patch('src.studio.create') as create:
+                self.assertEqual(main(['new', 'https://example.invalid/media', '--name', 'Prueba'] + options), 0)
+                self.assertEqual(create.call_args.args[0].cookies_from_browser, expected)
+
+if __name__ == '__main__':
+    unittest.main()

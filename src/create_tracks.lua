@@ -1,0 +1,22 @@
+local s = load_session(arg[1], arg[2])
+assert(s, 'No se pudo cargar la sesión')
+s:new_audio_track(2, 2, ARDOUR.RouteGroup(), 1, 'Cancion_Original', -1, ARDOUR.TrackMode.Normal, true)
+s:new_audio_track(1, 2, ARDOUR.RouteGroup(), 1, 'Bajo_Quinto', -1, ARDOUR.TrackMode.Normal, true)
+local instrument = s:route_by_name('Bajo_Quinto'):to_track()
+-- ACE EQ inicial: índices contrastados con a-eq.ttl instalado.
+local eq = ARDOUR.LuaAPI.new_plugin(s, 'urn:ardour:a-eq', ARDOUR.PluginType.LV2, '')
+assert(not eq:isnil(), 'ACE EQ no está disponible; no se creó la cadena solicitada')
+instrument:add_processor_by_index(eq, 0, nil, true)
+local values = {70, -2, 300, -1.5, 1.2000000476837158, 1000, 0, 1,
+                1800, 1.5, 1.2000000476837158, 6000, 0, 1, 7500, -1, -1,
+                1, 1, 1, 1, 1, 1, 1}
+for index, value in ipairs(values) do
+    assert(ARDOUR.LuaAPI.set_processor_param(eq, index - 1, value), 'No se pudo configurar ACE EQ')
+end
+eq:activate()
+instrument:monitoring_control():set_value(ARDOUR.MonitorChoice.MonitorInput, PBD.GroupControlDisposition.NoGroup)
+ARDOUR.LuaAPI.usleep(200000)
+assert(instrument:monitoring_control():get_value() == ARDOUR.MonitorChoice.MonitorInput, 'No se activó Monitorizar entrada')
+s:save_state('')
+close_session()
+quit()

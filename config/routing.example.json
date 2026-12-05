@@ -1,0 +1,4 @@
+{
+  "backend": "JACK",
+  "instrument_input": "PUERTO_DE_INSTRUMENTO"
+}

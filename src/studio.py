@@ -1,0 +1,265 @@
+"""Preparación local no destructiva de proyectos de grabación."""
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+
+@contextmanager
+def progress(label):
+    """Indicador de actividad sin inventar porcentajes ni tiempo restante."""
+    stream = sys.stderr
+    animated = stream.isatty()
+    stopped = threading.Event()
+    started = time.monotonic()
+
+    def draw():
+        frame = 0
+        while not stopped.is_set():
+            position = frame % 15
+            bar = ' ' * position + '====' + ' ' * (14 - position)
+            elapsed = int(time.monotonic() - started)
+            stream.write(f'\r[{bar}] {label} ({elapsed}s)')
+            stream.flush()
+            frame += 1
+            stopped.wait(0.12)
+
+    worker = None
+    if animated:
+        worker = threading.Thread(target=draw, daemon=True)
+        worker.start()
+    else:
+        print(f'{label}…', file=stream, flush=True)
+    try:
+        yield
+    finally:
+        stopped.set()
+        if worker is not None:
+            worker.join()
+            stream.write('\n')
+            stream.flush()
+
+
+def run(args, log):
+    labels = {
+        'yt-dlp': 'Descargando audio',
+        'ffmpeg': 'Preparando WAV',
+        'ffprobe': 'Verificando formato',
+        'ardour9-new_session': 'Creando sesión Ardour',
+        'ardour9-lua': 'Configurando sesión y referencia',
+    }
+    with progress(labels.get(Path(args[0]).name, 'Procesando')):
+        result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    # No guardar salida de yt-dlp: puede contener información de autenticación.
+    if Path(args[0]).name != 'yt-dlp':
+        with log.open('a', encoding='utf-8') as stream:
+            stream.write(result.stdout)
+            stream.write(result.stderr)
+    if result.returncode:
+        raise RuntimeError(f'{Path(args[0]).name} falló (código {result.returncode}). '
+                           'Comprueba dependencias, acceso y perfil del navegador; se conservaron los archivos parciales.')
+    return result.stdout
+
+
+def import_backing(session, backing, log):
+    """Bootstrap de fuentes XML 7003; Ardour completa y valida el estado por Lua.
+
+    Solo se invoca sobre la sesión nueva y vacía creada en esta ejecución.
+    La API Lua local no expone importación de archivos fuera del editor.
+    """
+    tree = ET.parse(session)
+    root = tree.getroot()
+    if root.get('version') != '7003' or root.get('sample-rate') != '48000':
+        raise RuntimeError('Formato de sesión no verificado para importación automática.')
+    route = root.find("./Routes/Route[@name='Cancion_Original']")
+    playlist = root.find("./Playlists/Playlist[@id='" + route.get('audio-playlist') + "']")
+    if playlist is None or playlist.findall('Region'):
+        raise RuntimeError('La pista de referencia no está vacía; no se sobrescribe.')
+    directories = list((session.parent / 'interchange').glob('*/audiofiles'))
+    if len(directories) != 1:
+        raise RuntimeError('Directorio de medios ambiguo.')
+    probe = json.loads(run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json', str(backing)], log))
+    audio = probe['streams'][0]
+    channels = int(audio['channels'])
+    if audio['codec_name'] != 'pcm_f32le' or audio['sample_rate'] != '48000' or channels not in (1, 2):
+        raise RuntimeError('Se requiere WAV float de 48 kHz, mono o estéreo.')
+    media = directories[0] / 'studio_backing.wav'
+    if media.exists():
+        raise RuntimeError('Ya existe el medio de referencia; no se sobrescribe.')
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    backup = session.with_name(session.name + '.' + stamp + '.bak')
+    shutil.copy2(session, backup)
+    with progress('Copiando referencia a la sesión'):
+        shutil.copy2(backing, media)
+    next_id = max(int(e.get('id')) for e in root.iter() if e.get('id', '').isdigit()) + 100
+    attributes = {'id': str(next_id + channels), 'name': 'Cancion_Original', 'type': 'audio',
+                  'channels': str(channels), 'start': 'a0', 'length': 'a0@a0'}
+    for channel in range(channels):
+        source_id = str(next_id + channel)
+        ET.SubElement(root.find('Sources'), 'Source', {
+            'id': source_id, 'name': media.name, 'type': 'audio',
+            'channel': str(channel), 'flags': '', 'natural-position': 'a0'})
+        attributes[f'source-{channel}'] = source_id
+        attributes[f'master-source-{channel}'] = source_id
+    ET.SubElement(playlist, 'Region', attributes)
+    root.set('id-counter', str(next_id + channels + 1))
+    pending = session.with_suffix('.studio.tmp')
+    try:
+        tree.write(pending, encoding='UTF-8', xml_declaration=True)
+        ET.parse(pending)
+        os.replace(pending, session)
+        result = run(['ardour9-lua', str(Path(__file__).with_name('import_backing.lua')),
+                      str(session.parent), session.stem], log)
+        if 'STUDIO_IMPORT_OK ' not in result:
+            raise RuntimeError('Ardour no confirmó la importación.')
+    except BaseException:
+        shutil.copy2(backup, pending)
+        os.replace(pending, session)
+        # Conservar medio y respaldo ante errores; no borrar datos del proyecto.
+        raise
+
+
+def configure_inputs(session):
+    """Guardar el ruteo configurado solo en la sesión nueva, nunca en una abierta."""
+    config_path = Path(os.environ.get('STUDIO_ROUTING_CONFIG', str(Path(__file__).resolve().parents[1] / 'config' / 'routing.json')))
+    if not config_path.is_file():
+        raise RuntimeError('Configura config/routing.json a partir del ejemplo antes de crear la sesión.')
+    config = json.loads(config_path.read_text())
+    if config.get('backend') != 'JACK' or not config.get('instrument_input'):
+        raise RuntimeError('Configuración de entrada JACK/PipeWire inválida.')
+    tree = ET.parse(session)
+    root = tree.getroot()
+    for name in ('Cancion_Original', 'Bajo_Quinto'):
+        io = root.find(f"./Routes/Route[@name='{name}']/IO[@direction='Input']")
+        if io is None:
+            raise RuntimeError(f'No se encontró la entrada de {name}.')
+        ports = io.findall('Port')
+        if name == 'Bajo_Quinto' and len(ports) != 1:
+            raise RuntimeError('La pista de instrumento debe tener una entrada mono.')
+        for port in ports:
+            for connection in list(port):
+                if connection.tag in ('Connection', 'ExtConnection'):
+                    port.remove(connection)
+            if name == 'Bajo_Quinto':
+                ET.SubElement(port, 'ExtConnection', {
+                    'for': config['backend'], 'other': config['instrument_input']})
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
+    shutil.copy2(session, session.with_name(session.name + '.' + stamp + '.bak'))
+    pending = session.with_suffix('.studio.tmp')
+    tree.write(pending, encoding='UTF-8', xml_declaration=True)
+    ET.parse(pending)
+    os.replace(pending, session)
+
+
+def finish(project, name):
+    project = project.resolve()
+    session_dir = project / 'session'
+    if session_dir.exists():
+        raise RuntimeError('Ya existe session/; no se modificó. Revisa la sesión existente.')
+    if not (project / 'backing.wav').is_file():
+        raise RuntimeError('Falta backing.wav en el proyecto.')
+    commands = [shutil.which(tool) for tool in ('ardour9-new_session', 'ardour9-lua')]
+    if not all(commands):
+        raise RuntimeError('Faltan ardour9-new_session o ardour9-lua.')
+    log = project / 'preparation.log'
+    run([commands[0], '-s', '48000', '-m', '2', str(session_dir), name], log)
+    session = session_dir / (name + '.ardour')
+    if not session.is_file():
+        raise RuntimeError('Ardour no creó la sesión, aunque pueda devolver código 0. Consulta preparation.log; el audio se conserva.')
+    run([commands[1], str(Path(__file__).with_name('create_tracks.lua')), str(session_dir), name], log)
+    root = ET.parse(session).getroot()
+    names = {route.get('name') for route in root.findall('./Routes/Route')}
+    if not {'Master', 'Cancion_Original', 'Bajo_Quinto'} <= names:
+        raise RuntimeError('Sesión incompleta: faltan pistas. Consulta preparation.log.')
+    import_backing(session, project / 'backing.wav', log)
+    configure_inputs(session)
+    instructions = project / 'LEEME.txt'
+    if instructions.exists():
+        from datetime import datetime, timezone
+        backup = instructions.with_name('LEEME-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.bak')
+        shutil.copy2(instructions, backup)
+    instructions.write_text(
+        'Sesión Ardour creada en session/: dos pistas y Master, 48 kHz.\n'
+        'Referencia copiada en Cancion_Original a 5 s, fader −6 dB, sin efectos.\n'
+        'Entrada guardada según configuración privada JACK/PipeWire.\n'
+        'Bajo_Quinto: Monitorizar entrada activado por software; apagar Direct Monitor para evitar duplicación.\n'
+        'Cancion_Original sin entradas físicas. Verificar medidor y salida Master antes de grabar.\n'
+        'Bajo_Quinto incluye ACE EQ activo con ajustes iniciales; referencia sin efectos.\n'
+        'No se verificó hardware ni sincronía.\n', encoding='utf-8')
+    print(f'Sesión Ardour creada: {session}\nReferencia importada en Cancion_Original: 5 s, −6 dB, sin efectos.')
+
+
+def create(args):
+    name = args.name
+    if name in ('.', '..') or not name.strip() or '/' in name or '\\' in name:
+        raise ValueError('--name debe ser un nombre de carpeta, sin separadores.')
+    remote = args.source.startswith(('https://', 'http://'))
+    source = None if remote else Path(args.source).expanduser().resolve(strict=True)
+    required = ['ffmpeg', 'ffprobe', 'ardour9-new_session', 'ardour9-lua'] + (['yt-dlp'] if remote else [])
+    commands = {name: shutil.which(name) for name in required}
+    missing = [name for name, path in commands.items() if path is None]
+    if missing:
+        raise RuntimeError('Faltan dependencias: ' + ', '.join(missing))
+    project = Path.cwd() / name
+    project.mkdir(exist_ok=False)
+    log = project / 'preparation.log'
+    log.touch()
+    if remote:
+        downloaded = project / 'source'
+        downloaded.mkdir()
+        command = [commands['yt-dlp'], '--ignore-config', '--no-playlist', '-f', 'bestaudio',
+                   '--remote-components', 'ejs:npm', '--no-overwrites',
+                   '-o', str(downloaded / 'source.%(ext)s'), '--print', 'after_move:filepath']
+        if args.cookies_from_browser:
+            command += ['--cookies-from-browser', args.cookies_from_browser]
+        output = run(command + ['--', args.source], log)
+        paths = [Path(line) for line in output.splitlines() if line.strip()]
+        if len(paths) != 1 or not paths[0].is_file() or paths[0].resolve().parent != downloaded.resolve():
+            raise RuntimeError('No se pudo identificar inequívocamente la fuente descargada.')
+        source = paths[0]
+    else:
+        copied = project / ('source' + source.suffix)
+        with progress('Copiando audio local'):
+            shutil.copy2(source, copied)
+        source = copied
+    wav = project / 'backing.wav'
+    run([commands['ffmpeg'], '-nostdin', '-n', '-i', str(source), '-map', '0:a:0', '-vn',
+         '-af', 'aresample=48000:filter_size=64', '-c:a', 'pcm_f32le', str(wav)], log)
+    report = json.loads(run([commands['ffprobe'], '-v', 'error', '-show_streams', '-show_format',
+                             '-of', 'json', str(wav)], log))
+    audio = report['streams'][0]
+    if audio['codec_name'] != 'pcm_f32le' or audio['sample_rate'] != '48000':
+        raise RuntimeError('El WAV generado no cumple el formato esperado.')
+    (project / 'format.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    finish(project, name)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Preparación local de proyectos de bajo quinto.')
+    sub = parser.add_subparsers(dest='command', required=True)
+    new = sub.add_parser('new', help='Crear un proyecto nuevo en el directorio actual (PWD).')
+    new.add_argument('source', help='URL autorizada o archivo de audio local.')
+    new.add_argument('--name', required=True, help='Nombre de la carpeta nueva en PWD.')
+    cookies = new.add_mutually_exclusive_group()
+    cookies.add_argument('--cookies-from-browser', default='firefox', help='Navegador/perfil para yt-dlp (predeterminado: firefox).')
+    cookies.add_argument('--no-cookies', action='store_const', const=None, dest='cookies_from_browser', help='Descargar sin cookies.')
+    complete = sub.add_parser('finish', help='Crear sesión en una carpeta preparada, sin descargar de nuevo.')
+    complete.add_argument('project', type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'finish':
+            finish(args.project, args.project.resolve().name)
+        else:
+            create(args)
+    except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError) as error:
+        print(f'Error: {error}', file=sys.stderr)
+        return 1
+    return 0
