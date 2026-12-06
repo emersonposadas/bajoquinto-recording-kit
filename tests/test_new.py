@@ -29,6 +29,10 @@ class NewTests(unittest.TestCase):
                 result = subprocess.run(command, cwd=root, capture_output=True, text=True, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((root/name/'session'/(name + '.ardour')).is_file())
+                session_dir = root/name/'session'
+                self.assertTrue((session_dir/'export').is_dir())
+                self.assertFalse((session_dir/'export').is_symlink())
+                self.assertFalse((session_dir/'exports').exists())
                 session = ET.parse(root/name/'session'/(name + '.ardour')).getroot()
                 route = session.find("./Routes/Route[@name='Cancion_Original']")
                 playlist = session.find("./Playlists/Playlist[@id='" + route.get('audio-playlist') + "']")

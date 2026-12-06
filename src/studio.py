@@ -196,6 +196,8 @@ def finish(project, name):
     commands = [shutil.which(tool) for tool in ('ardour9-new_session', 'ardour9-lua')]
     if not all(commands):
         raise RuntimeError('Faltan ardour9-new_session o ardour9-lua.')
+    from .calibration import prepare_recording
+    prepare_recording()
     log = project / 'preparation.log'
     run([commands[0], '-s', '48000', '-m', '2', str(session_dir), name], log)
     session = session_dir / (name + '.ardour')
@@ -208,6 +210,7 @@ def finish(project, name):
         raise RuntimeError('Sesión incompleta: faltan pistas. Consulta preparation.log.')
     import_backing(session, project / 'backing.wav', log)
     configure_inputs(session)
+    (session.parent / 'export').mkdir(exist_ok=True)
     instructions = project / 'LEEME.txt'
     if instructions.exists():
         from datetime import datetime, timezone
@@ -215,6 +218,8 @@ def finish(project, name):
         shutil.copy2(instructions, backup)
     instructions.write_text(
         'Sesión Ardour creada en session/: dos pistas y Master, 48 kHz.\n'
+        'Exportaciones: session/export/, carpeta predeterminada de Ardour.\n'
+        'Conservar la carpeta completa del proyecto al moverla o respaldarla.\n'
         'Referencia copiada en Cancion_Original a 5 s, fader −12,10 dB, sin efectos.\n'
         'Entrada y salidas Master guardadas según configuración privada JACK/PipeWire.\n'
         'Bajo_Quinto: Monitorizar disco; activar Direct Monitor físicamente para escuchar la entrada sin duplicación.\n'
@@ -280,13 +285,18 @@ def main(argv=None):
     cookies.add_argument('--no-cookies', action='store_const', const=None, dest='cookies_from_browser', help='Descargar sin cookies.')
     complete = sub.add_parser('finish', help='Crear sesión en una carpeta preparada, sin descargar de nuevo.')
     complete.add_argument('project', type=Path)
+    cal = sub.add_parser('calibration', help='Verificar la calibración privada de PipeWire.')
+    cal.add_argument('--apply', action='store_true', help='Reaplicar la compensación medida, sin sumar offsets.')
     args = parser.parse_args(argv)
     try:
-        if args.command == 'finish':
+        if args.command == 'calibration':
+            from .calibration import calibration
+            return 0 if calibration(apply=args.apply) else 1
+        elif args.command == 'finish':
             finish(args.project, args.project.resolve().name)
         else:
             create(args)
-    except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError) as error:
+    except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError, subprocess.SubprocessError) as error:
         print(f'Error: {error}', file=sys.stderr)
         return 1
     return 0
