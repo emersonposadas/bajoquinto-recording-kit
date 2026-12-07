@@ -13,7 +13,7 @@ def command(*args):
     return p.stdout
 
 
-def calibration(apply=False, prepare=False):
+def pipewire_calibration(apply=False, prepare=False):
     routing = Path(os.environ.get('STUDIO_ROUTING_CONFIG', str(Path(__file__).resolve().parents[1] / 'config/routing.json')))
     config = json.loads(routing.read_text())
     c = config.get('calibration')
@@ -87,10 +87,50 @@ def calibration(apply=False, prepare=False):
     return active
 
 
-def prepare_recording():
-    """Preparar el perfil local si existe; configuraciones portables pueden omitirlo."""
+def alsa_settings(config):
+    """Leer ajustes persistidos; no afirmar estado del motor ni una nueva medición."""
+    import xml.etree.ElementTree as ET
+    base = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
+    path = Path(os.environ.get('STUDIO_ARDOUR_CONFIG', str(base / 'ardour9/config')))
+    states = ET.parse(path).findall('.//AudioMIDISetup/EngineStates/State')
+    matches = [s for s in states if s.get('active') == '1' and s.get('backend') == 'ALSA'
+               and s.get('input-device') == config['device'] and s.get('output-device') == config['device']]
+    if len(matches) != 1:
+        raise RuntimeError('Selecciona ALSA y la misma interfaz configurada como entrada y salida en Ardour; guarda y cierra Ardour.')
+    state = matches[0]
+    for key in ('sample-rate', 'buffer-size', 'n-periods', 'input-latency', 'output-latency'):
+        try:
+            value = int(state.get(key, ''))
+        except ValueError:
+            raise ValueError('Ajuste ALSA ausente o inválido: ' + key) from None
+        if value < 0 or (key in ('sample-rate', 'buffer-size', 'n-periods') and value == 0):
+            raise ValueError('Ajuste ALSA inválido: ' + key)
+    if state.get('sample-rate') != '48000':
+        raise RuntimeError('La creación de sesiones requiere ALSA a 48000 Hz; ajusta Ardour antes de continuar.')
+    print('ALSA: configuración guardada de entrada/salida coincidente; 48000 Hz; buffer ' + state.get('buffer-size') + '.')
+    print('Latencias guardadas (muestras): entrada ' + state.get('input-latency') + ', salida ' + state.get('output-latency') + '.')
+    print('Solo lectura: no se verificó el motor activo ni se midió latencia. Calibra en Ardour con cable de retorno y verifica una toma.')
+    return True
+
+
+def calibration(apply=False, prepare=False):
+    # Compatibilidad con perfiles JACK anteriores sin clave backend.
     routing = Path(os.environ.get('STUDIO_ROUTING_CONFIG', str(Path(__file__).resolve().parents[1] / 'config/routing.json')))
     config = json.loads(routing.read_text())
+    if config.get('backend') == 'ALSA':
+        from .routing import load_routing
+        return alsa_settings(load_routing())
+    if config.get('backend', 'JACK') != 'JACK':
+        raise ValueError('Backend de calibración no soportado.')
+    return pipewire_calibration(apply=apply, prepare=prepare)
+
+
+def prepare_recording():
+    """ALSA conserva ajustes de Ardour; JACK admite el perfil heredado explícito."""
+    from .routing import load_routing
+    config = load_routing()
+    if config['backend'] == 'ALSA':
+        return alsa_settings(config)
     if config.get('calibration'):
         if not calibration(apply=True, prepare=True):
             raise RuntimeError('La calibración no está activa.')

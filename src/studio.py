@@ -129,17 +129,9 @@ def import_backing(session, backing, log):
 
 def configure_inputs(session):
     """Guardar el ruteo configurado solo en la sesión nueva, nunca en una abierta."""
-    config_path = Path(os.environ.get('STUDIO_ROUTING_CONFIG', str(Path(__file__).resolve().parents[1] / 'config' / 'routing.json')))
-    if not config_path.is_file():
-        raise RuntimeError('Configura config/routing.json a partir del ejemplo antes de crear la sesión.')
-    config = json.loads(config_path.read_text())
-    if (config.get('backend') != 'JACK' or not isinstance(config.get('instrument_input'), str)
-            or not config['instrument_input'].strip()
-            or not isinstance(config.get('master_outputs'), list)
-            or len(config['master_outputs']) != 2
-            or any(not isinstance(port, str) or not port.strip() for port in config['master_outputs'])
-            or len(set(config['master_outputs'])) != 2):
-        raise RuntimeError('Configuración de entrada JACK/PipeWire inválida.')
+    from .routing import load_routing, connection_backend
+    config = load_routing()
+    backend_key = connection_backend(config)
     tree = ET.parse(session)
     root = tree.getroot()
     for name in ('Cancion_Original', 'Bajo_Quinto'):
@@ -155,7 +147,7 @@ def configure_inputs(session):
                     port.remove(connection)
             if name == 'Bajo_Quinto':
                 ET.SubElement(port, 'ExtConnection', {
-                    'for': config['backend'], 'other': config['instrument_input']})
+                    'for': backend_key, 'other': config['instrument_input']})
     # Reconstruir únicamente las conexiones de la sesión nueva.
     master = root.find("./Routes/Route[@name='Master']")
     master_inputs = master.findall("./IO[@direction='Input']/Port")
@@ -167,7 +159,7 @@ def configure_inputs(session):
             if connection.tag in ('Connection', 'ExtConnection'):
                 port.remove(connection)
     for port, target in zip(master_outputs, config['master_outputs']):
-        ET.SubElement(port, 'ExtConnection', {'for': 'JACK', 'other': target})
+        ET.SubElement(port, 'ExtConnection', {'for': backend_key, 'other': target})
     for name in ('Cancion_Original', 'Bajo_Quinto'):
         ports = root.findall(f"./Routes/Route[@name='{name}']/IO[@direction='Output']/Port")
         if len(ports) != 2:
@@ -178,6 +170,25 @@ def configure_inputs(session):
                     port.remove(connection)
             ET.SubElement(port, 'Connection', {'other': target.get('name')})
             ET.SubElement(target, 'Connection', {'other': port.get('name')})
+    if config['backend'] == 'ALSA':
+        hints = root.find('EngineHints')
+        if hints is None:
+            hints = ET.SubElement(root, 'EngineHints')
+        hints.attrib.clear()
+        hints.attrib.update({'backend': 'ALSA', 'input-device': config['device'], 'output-device': config['device']})
+        state = root.find('EngineState')
+        if state is None:
+            state = ET.SubElement(root, 'EngineState')
+        state.clear()
+        ET.SubElement(state, 'PortEngine', dict(hints.attrib, driver=''))
+        click_ports = root.findall('./Click/IO/Port')
+        if click_ports and len(click_ports) != 2:
+            raise RuntimeError('Salida de metrónomo no reconocida.')
+        for port, target in zip(click_ports, config['master_outputs']):
+            for connection in list(port):
+                if connection.tag in ('Connection', 'ExtConnection'):
+                    port.remove(connection)
+            ET.SubElement(port, 'ExtConnection', {'for': backend_key, 'other': target})
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     shutil.copy2(session, session.with_name(session.name + '.' + stamp + '.bak'))
     pending = session.with_suffix('.studio.tmp')
@@ -221,7 +232,9 @@ def finish(project, name):
         'Exportaciones: session/export/, carpeta predeterminada de Ardour.\n'
         'Conservar la carpeta completa del proyecto al moverla o respaldarla.\n'
         'Referencia copiada en Cancion_Original a 5 s, fader −12,10 dB, sin efectos.\n'
-        'Entrada y salidas Master guardadas según configuración privada JACK/PipeWire.\n'
+        'Entrada y salidas Master guardadas según el backend de la configuración privada.\n'
+        'ALSA: seleccionar la misma interfaz de entrada/salida en Ardour; calibrar allí con cable de retorno.\n'
+        'La CLI no mide latencia ni traslada compensaciones entre backends.\n'
         'Bajo_Quinto: Monitorizar disco; activar Direct Monitor físicamente para escuchar la entrada sin duplicación.\n'
         'Cancion_Original sin entradas físicas. Verificar medidor y salida Master antes de grabar.\n'
         'Bajo_Quinto incluye ACE EQ activo con ajustes iniciales; referencia sin efectos.\n'
@@ -285,8 +298,8 @@ def main(argv=None):
     cookies.add_argument('--no-cookies', action='store_const', const=None, dest='cookies_from_browser', help='Descargar sin cookies.')
     complete = sub.add_parser('finish', help='Crear sesión en una carpeta preparada, sin descargar de nuevo.')
     complete.add_argument('project', type=Path)
-    cal = sub.add_parser('calibration', help='Verificar la calibración privada de PipeWire.')
-    cal.add_argument('--apply', action='store_true', help='Reaplicar la compensación medida, sin sumar offsets.')
+    cal = sub.add_parser('calibration', help='ALSA: consultar ajustes guardados de Ardour; JACK: verificar perfil privado.')
+    cal.add_argument('--apply', action='store_true', help='JACK: reaplicar perfil; ALSA: solo comprobar, calibración gestionada por Ardour.')
     args = parser.parse_args(argv)
     try:
         if args.command == 'calibration':

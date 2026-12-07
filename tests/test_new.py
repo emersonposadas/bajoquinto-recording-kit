@@ -19,6 +19,17 @@ class NewTests(unittest.TestCase):
             routing.write_text(json.dumps({'backend': 'JACK', 'instrument_input': 'test-device:input', 'master_outputs': ['test-device:left', 'test-device:right']}))
             env = dict(os.environ, STUDIO_ROUTING_CONFIG=str(routing))
             for channels, rate in [(1, 44100), (2, 48000)]:
+                backend_key = 'JACK'
+                input_port = 'test-device:input'
+                output_ports = ['test-device:left', 'test-device:right']
+                if channels == 2:
+                    backend_key = 'ALSA;;USB test'
+                    input_port = 'system:capture_1'
+                    output_ports = ['system:playback_1', 'system:playback_2']
+                    routing.write_text(json.dumps(dict(backend='ALSA', device='USB test', instrument_input=input_port, master_outputs=output_ports)))
+                    ardour_config = root / 'ardour-config.xml'
+                    ardour_config.write_text('<Ardour><AudioMIDISetup><EngineStates><State backend="ALSA" active="1" input-device="USB test" output-device="USB test" sample-rate="48000" buffer-size="1024" n-periods="2" input-latency="23" output-latency="23"/></EngineStates></AudioMIDISetup></Ardour>')
+                    env['STUDIO_ARDOUR_CONFIG'] = str(ardour_config)
                 source = root / f'original {channels}.wav'
                 subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
                                 'sine=frequency=440:duration=0.1', '-ac', str(channels),
@@ -44,14 +55,19 @@ class NewTests(unittest.TestCase):
                 connections = instrument.findall('./Port/ExtConnection')
                 self.assertEqual(len(connections), 1)
                 self.assertEqual(connections[0].get('other'),
-                                 'test-device:input')
-                self.assertEqual(connections[0].get('for'), 'JACK')
+                                 input_port)
+                self.assertEqual(connections[0].get('for'), backend_key)
                 self.assertEqual(len(session.findall('./Routes/Route')), 3)
                 instrument_playlist = session.find("./Playlists/Playlist[@id='" + session.find("./Routes/Route[@name='Bajo_Quinto']").get('audio-playlist') + "']")
                 self.assertFalse(instrument_playlist.findall('Region'))
                 master_ports = session.findall("./Routes/Route[@name='Master']/IO[@direction='Output']/Port")
                 self.assertEqual([[c.get('other') for c in port] for port in master_ports],
-                                 [['test-device:left'], ['test-device:right']])
+                                 [[p] for p in output_ports])
+                self.assertTrue(all(c.get('for') == backend_key for port in master_ports for c in port))
+                if channels == 2:
+                    self.assertEqual(session.find('EngineHints').get('backend'), 'ALSA')
+                    self.assertEqual(session.find('EngineState/PortEngine').get('input-device'), 'USB test')
+                    self.assertTrue(all(c.get('for') == backend_key for c in session.findall('./Click/IO/Port/ExtConnection')))
                 for track_name in ('Cancion_Original', 'Bajo_Quinto'):
                     ports = session.findall(f"./Routes/Route[@name='{track_name}']/IO[@direction='Output']/Port")
                     self.assertEqual([[c.get('other') for c in port] for port in ports],

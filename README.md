@@ -20,7 +20,26 @@ Las descargas deben estar autorizadas. Se usan cookies de Firefox por defecto; o
 
 ## Configuración privada
 
-Copiar `config/routing.example.json` a `config/routing.json` y escribir el nombre real del puerto de instrumento JACK/PipeWire y las dos salidas físicas L/R en `master_outputs`. Este archivo se excluye de Git. También se puede seleccionar un archivo privado con `STUDIO_ROUTING_CONFIG`. Confirmar señal y salidas en Ardour antes de grabar; guardar un nombre de puerto no verifica hardware ni latencia.
+Copiar `config/routing.example.json` a `config/routing.json`. El backend principal es
+`ALSA`; `device` debe coincidir exactamente con el nombre que muestra Ardour para la
+misma interfaz de entrada y salida. Confirmar físicamente qué `system:capture_N`
+recibe el instrumento y qué dos `system:playback_N` alimentan los auriculares.
+Los números del ejemplo son ilustrativos, no una detección del equipo.
+
+La configuración privada se excluye de Git; puede seleccionarse con
+`STUDIO_ROUTING_CONFIG`. La CLI lee los ajustes de Ardour 9 en
+`${XDG_CONFIG_HOME:-~/.config}/ardour9/config`; `STUDIO_ARDOUR_CONFIG` permite indicar
+otro archivo. Las rutas se resuelven desde la instalación, independientemente de PWD;
+los proyectos se crean en PWD. No fijar números de tarjeta ALSA que cambian al reconectar.
+
+Las conexiones externas ALSA se guardan con la clave `ALSA;;<device>`, contrastada con
+una sesión guardada por Ardour 9 (XML 7003). También se guardan las pistas hacia Master,
+Master y metrónomo hacia las salidas elegidas, y la indicación del motor/dispositivo.
+Esto no abre ni prueba físicamente la interfaz durante la creación.
+
+Para volver a JACK/PipeWire usar una configuración separada con `backend: "JACK"`,
+alias de puertos de ese motor y, opcionalmente, su perfil de calibración anterior.
+Nunca mezclar alias ni compensaciones entre backends.
 
 No publicar contexto personal, inventarios del equipo, sesiones, medios, informes, logs ni respaldos. Mantenerlos fuera del repositorio o en `private/`. Los patrones de exclusión no eliminan datos ya publicados.
 
@@ -43,72 +62,77 @@ La plantilla se genera mediante los scripts Lua y el ruteo de la sesión nueva; 
 - Monitorizar disco en el instrumento para escuchar las tomas; escucha de entrada mediante Direct Monitor físico. No cambia preferencias globales ni controles de la interfaz.
 - La ganancia analógica y el volumen de auriculares no forman parte de la plantilla. Comprobar picos de entrada entre −12 y −6 dBFS con los rasgueos más fuertes.
 
-Esta plantilla sustituye el punto de partida genérico de −6 dB del acompañamiento. No contiene perfil de exportación nuevo ni corrección audiovisual. La compensación de latencia se reaplica por separado desde el perfil privado, según la sección de calibración. No modifica sesiones existentes.
+Esta plantilla sustituye el punto de partida genérico de −6 dB del acompañamiento. No contiene perfil de exportación nuevo ni corrección audiovisual. En ALSA, Ardour gestiona la compensación de latencia y la CLI consulta sus ajustes guardados; ver la sección de calibración. No modifica sesiones existentes.
 
-Verificación de esta implementación: pasaron las pruebas de integración con fuentes sintéticas mono a 44,1 kHz y estéreo a 48 kHz, nombres Unicode, conservación del audio, ausencia de sobrescritura, EQ, monitorización de disco y conexiones exclusivas al Master con salida L/R. No se realizó una nueva prueba física de grabación ni de exportación audiovisual.
+Verificación de la migración ALSA: 9 pruebas aprobadas, incluida creación real de sesiones con las utilidades Ardour 9, audio sintético mono/estéreo, rutas Unicode, conservación del audio, no sobrescritura, EQ, Monitorizar disco y conexiones al Master. Se comprobaron conexiones ALSA, compatibilidad JACK y rechazo de backend, dispositivo, frecuencia o perfiles mezclados incompatibles. En ALSA no se ejecutan comandos PipeWire ni se escriben preferencias. No se realizó una nueva medición física, prueba de XRUNs ni exportación audiovisual.
 
-## Calibración local de grabación
+## ALSA, monitorización y calibración integrada
 
-`studio calibration` comprueba el perfil privado y la compensación activa de PipeWire.
-`studio calibration --apply` reaplica su valor absoluto; repetirlo no suma compensaciones.
-`studio new` y `studio finish` preparan automáticamente la frecuencia, el buffer y la
-compensación del perfil privado antes de crear la sesión. No necesitas ejecutar un comando
-adicional al crear un proyecto. Conecta la interfaz antes de usar `studio new`.
-Si la interfaz no está disponible o no se puede verificar la compensación, se detienen
-con un error y conservan el audio preparado; `studio finish` permite continuar después.
-Una configuración sin perfil de calibración sigue admitiendo creación portable, con aviso
-explícito de que no se ha verificado compensación.
+1. Conectar instrumento y auriculares a la misma interfaz. Activar INST cuando
+   corresponda y ajustar ganancia física sin clipping.
+2. En Configuración de audio/MIDI de Ardour elegir **ALSA** y la misma interfaz de
+   entrada y salida, a **48000 Hz**. Conservar el buffer estable de la configuración
+   actual; no imponer el de una plantilla nueva a una sesión existente.
+3. Conectar la entrada física del instrumento a la pista mono; las dos pistas al
+   Master y Master a L/R de la interfaz. La referencia no lleva entradas físicas.
+4. Para grabar, **Direct Monitor encendido** en la interfaz y **Monitorizar disco**
+   en la pista del instrumento. Así se escucha la entrada por hardware y la canción
+   desde Ardour. La escucha directa es seca: ACE EQ se oye al reproducir la toma.
+5. Armar solo la pista del instrumento y activar grabación y reproducción. Verificar
+   señal, ausencia de duplicación y una toma corta antes de grabar la interpretación.
 
-La preparación ajusta los valores temporales de PipeWire para todas las aplicaciones:
-no ejecutar mientras grabas en otra sesión. No instala servicios ni modifica sesiones
-abiertas. Si una aplicación falla al aceptar el ajuste, intenta restaurar los valores previos.
+`studio calibration` muestra la configuración ALSA **guardada** de Ardour, incluidas
+sus latencias de entrada y salida. `studio calibration --apply` en ALSA hace la misma
+comprobación de solo lectura: no escribe preferencias ni aplica offsets. No es una
+medición, ni certifica que el motor activo o el hardware coincidan con el archivo.
+`studio new` y `studio finish` comprueban esa configuración antes de crear sesiones:
+requieren ALSA activo guardado, misma interfaz y 48 kHz. Guardar y cerrar Ardour antes
+de ejecutar la CLI. No se llama a `pw-cli`, `pw-dump` ni `pw-metadata` en este flujo.
 
-El perfil se guarda en `config/routing.json`, dentro de `calibration`: `samples`,
-`sample_rate`, `buffer_samples`, `input_alias` y `node_match` (propiedades reales del
-nodo de captura). Los valores medidos y la identidad del hardware permanecen privados.
-La compensación pertenece al motor de audio, no al archivo de sesión: después de reiniciar
-PipeWire o reconectar la interfaz, `studio new` lo prepara automáticamente para el siguiente proyecto.
-Para reabrir una sesión existente, usar `studio calibration --apply` con frecuencia y buffer coincidentes. La persistencia
-es del perfil; no hay servicio de reaplicación al arrancar. Si cambia el dispositivo,
-la ruta, la frecuencia o el buffer, repetir la medición. La comprobación no mide de nuevo
-la latencia ni garantiza ausencia de XRUNs.
+### Medir desde Ardour
 
-### Medición y ajuste manual
+Cambiar a ALSA no mide automáticamente la latencia. Permite utilizar el procedimiento
+integrado de Ardour, que necesita una conexión física de retorno:
 
-1. Guardar la sesión musical y usar una sesión independiente de prueba, sin plugins.
-2. Anotar backend, frecuencia, buffer, entrada, salida y compensaciones existentes.
-   En ALSA directo usar la calibración de latencia de Ardour si está disponible;
-   este comando solo actúa sobre PipeWire. No trasladar offsets entre backends.
-3. Con reproducción detenida, conectar salida LINE a entrada LINE. Apagar phantom y
-   Direct Monitor, bajar niveles y desconectar la salida de la pista que graba el retorno.
-   Así se evita realimentación. El instrumento permanece desconectado durante la prueba.
-4. Reproducir pulsos separados y grabar el retorno por la entrada física elegida.
-   Mantener niveles sin saturación. Comparar varios transitorios en una regla de muestras,
-   contando también posición de región y recorte inicial. No mover la toma para medir.
-5. Calcular residual = muestra grabada − muestra de referencia: positivo significa
-   que la grabación llegó tarde. Milisegundos = muestras × 1000 / frecuencia.
-   Si los residuos varían, resolver la inestabilidad antes de aplicar un offset fijo.
-6. Con esta ruta PipeWire previamente comprobada, el candidato es compensación actual
-   más residual; no dividir arbitrariamente entre dos. Guardar copia del perfil y probar
-   el candidato mediante `pw-cli set-param ID ProcessLatency '{ quantum = 0 rate = N ns = 0 }'`.
-   Obtener el ID vigente con `pw-dump`, nunca reutilizar un número de otra conexión.
-   `N` es el valor absoluto en muestras, no milisegundos. Examinar antes y después con
-   `pw-cli enum-params ID ProcessLatency`. No sumar además el mismo offset en Ardour.
-   Si resulta negativo, revisar la compensación existente y la ruta; la herramienta
-   rechaza perfiles negativos. No inventar una compensación de salida alternativa.
-7. Grabar otra pasada: comprobar que todos los pulsos quedan alineados. Solo entonces
-   guardar el valor validado en el perfil local. La CLI rechaza reemplazar una compensación
-   distinta de cero y distinta del perfil: cualquier cambio de prueba debe ser explícito.
-8. Detener, quitar el cable de prueba y reconectar instrumento. Restaurar INST si corresponde,
-   Direct Monitor y escucha de disco sin duplicación. Ajustar ganancia y verificar una toma
-   musical. La sincronía con cámara requiere sus propias marcas iniciales y finales.
+1. Guardar la sesión musical y abrir una sesión independiente de prueba sin plugins.
+2. Anotar dispositivo, frecuencia, buffer, períodos y latencias actuales.
+3. Desconectar el instrumento; conectar una salida LINE a una entrada LINE con cable.
+   Apagar phantom y **Direct Monitor**, usar niveles bajos y desconectar la salida
+   de la pista de retorno para evitar realimentación. No usar la entrada de micrófono.
+4. En Configuración de audio/MIDI, usar la calibración de **audio** de Ardour y elegir
+   los puertos del cable de retorno. Aplicar el resultado allí cuando la medición sea
+   estable. No copiar el offset de PipeWire ni sumarlo a las latencias de ALSA.
+5. Verificar con una grabación de pulsos en la sesión de prueba. Si cambian dispositivo,
+   ruta, frecuencia o buffer, volver a comprobar. Un número guardado no demuestra que
+   esta verificación se haya realizado.
+6. Retirar el cable, reconectar instrumento, restaurar INST y **Direct Monitor**,
+   mantener Monitorizar disco y comprobar escucha/grabación musical.
 
-Para deshacer una prueba, restituir los valores exactos de ProcessLatency anotados antes
-(y el perfil respaldado). Usar cero solo si ese era el estado previo. No mover tomas ya
-corregidas: la compensación afecta nuevas capturas, no repara grabaciones anteriores.
+Ardour conserva sus ajustes por motor/dispositivo. La CLI no los sobrescribe ni ajusta
+servicios. Para deshacer, restaurar en Ardour los valores anotados o una copia previa
+con Ardour cerrado. La compensación afecta nuevas capturas; no desplaza tomas existentes.
+La sincronización con cámara requiere sus propias marcas iniciales y finales.
 
-Validación del código: pruebas de reaplicación idempotente y rechazo de frecuencia u
-otra compensación incompatible. La evidencia física se conserva fuera de Git.
+Fuentes: [configuración de audio/MIDI](https://manual.ardour.org/sessions-tracks/sessions/audiomidi-setup/)
+y [latencia y compensación](https://manual.ardour.org/synchronization/latency-and-latency-compensation/).
+
+### Compatibilidad anterior con JACK/PipeWire
+
+Con un perfil **JACK explícito**, `studio calibration --apply` mantiene la reaplicación
+idempotente de `ProcessLatency`. `new` y `finish` pueden preparar temporalmente frecuencia,
+buffer y compensación de ese perfil; afecta al motor compartido, por lo que no se debe
+usar mientras otra sesión esté grabando. Los campos heredados son `samples`, `sample_rate`,
+`buffer_samples`, `input_alias` y `node_match`. Solo usar un perfil físicamente validado
+para esa identidad y ruta. No se reutiliza en ALSA: el cargador rechaza esa mezcla.
+Conservar los perfiles y mediciones anteriores en respaldos privados para una reversión.
+
+## Migración de proyectos existentes
+
+El cambio de backend no requiere mover medios, tomas ni exportaciones. `new` y `finish`
+no migran sesiones existentes. Revisar su ruteo en Ardour y conservar los niveles,
+plugins, posiciones, rangos y destinos de exportación que ya tengan. Antes de editar,
+guardar, cerrar Ardour y respaldar. La documentación local debe reflejar el backend
+actual; los logs y respaldos antiguos son evidencia histórica y no se reescriben.
 
 ## Carpetas de cada proyecto
 
