@@ -157,3 +157,26 @@ Mover o respaldar toda la carpeta del proyecto. No se centralizan exportaciones 
 medios en la carpeta de instalación de la herramienta. Ardour permite elegir otro
 destino manualmente. Las sesiones existentes no se modifican; tampoco se cambian rangos,
 formato, normalización ni ajustes de exportación.
+
+## Estado de niveles de captura — revisión del 7 de diciembre de 2026
+
+Se revisaron los archivos originales de las dos tomas de prueba más recientes y el
+ruteo de la sesión guardada. La última toma tiene margen adecuado para capturar el
+instrumento dentro del objetivo orientativo de picos entre −12 y −6 dBFS, sin alcanzar
+el techo digital. **Conservar la ganancia física actual y los ajustes de la sesión**;
+no se justifica normalizar, limitar ni cambiar EQ o faders por esta revisión.
+
+La medición se realizó sobre la captura seca con FFmpeg `astats` y `ebur128=peak=true`,
+no sobre el medidor posterior al fader. El RMS global incluye pausas y los LUFS de una
+pista aislada no son un objetivo de masterización. El fader cambia la reproducción,
+no corrige una entrada analógica saturada. Confirmar el margen con los rasgueos más
+fuertes de cada interpretación; el volumen de auriculares se ajusta por separado.
+
+Se confirmó en el archivo guardado el ruteo ALSA de entrada y salida y Monitorizar
+disco. No se modificaron medios, tomas, niveles, plugins, posición ni plantilla.
+Las mediciones, identidad de tomas y huellas de archivos se conservan exclusivamente
+en `private/capture-review-*/` junto al respaldo de esta documentación.
+
+Estado: **niveles de captura adecuados en la toma analizada**. No equivale a certificar
+la mezcla exportada, la ausencia de distorsión analógica por escucha, XRUNs, calibración
+o sincronía audiovisual; esos aspectos no se verificaron en esta revisión.

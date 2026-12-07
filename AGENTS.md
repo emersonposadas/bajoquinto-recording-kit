@@ -143,3 +143,22 @@ Lee este archivo completo. Empieza exclusivamente por la fase de auditoría y po
 Para sesiones nuevas, la petición actual del usuario prevalece sobre los objetivos iniciales: acompañamiento −12,10 dB, instrumento y Master a 0 dB, ACE EQ según README y monitorización de disco para escucha directa por hardware. Ambas pistas al Master; Master solo a L/R de `config/routing.json` privado. Conservar los cinco segundos iniciales de la CLI. No copiar tomas ni datos privados a una plantilla pública. La ganancia física y Direct Monitor no se automatizan. La calibración ALSA se realiza con el procedimiento integrado de audio de Ardour y cable de retorno conectado por el usuario. La CLI consulta sus ajustes persistidos, pero no mide ni certifica la latencia. `studio calibration --apply` en ALSA es solo lectura; `new` y `finish` requieren la misma interfaz de entrada/salida y 48 kHz guardados, conservando buffer, períodos y latencias de Ardour. Usar `backend: "ALSA"`, `device` exacto y puertos `system:capture_N`/`system:playback_N` verificados. El formato externo XML 7003 es `ALSA;;<device>`, comprobado en sesión guardada por Ardour 9. `STUDIO_ARDOUR_CONFIG` puede seleccionar el archivo de preferencias para lectura. No confundir la clave de conexiones con el backend `ALSA`.
 
 La compatibilidad JACK/PipeWire permanece optativa con configuración separada: únicamente ese backend reaplica su perfil local validado y prepara ajustes temporales. Nunca trasladar `ProcessLatency` ni offsets a ALSA; rechazar perfiles mezclados. No instalar servicios ni imponer offsets universales. Mantener Direct Monitor físico y monitorización de disco, ambas pistas al Master y Master a la interfaz, preservando sesiones existentes. No reescribir evidencia histórica de PipeWire. Al cambiar una sesión existente, verificar en una copia que tomas, medios, mezcla, posiciones y exportación permanecen intactos.
+
+
+## Criterio vigente tras la revisión de captura (7 de diciembre de 2026)
+
+La última captura de prueba revisada presenta margen digital adecuado; conservar
+la ganancia física, los niveles, EQ, monitorización y ruteo actuales. No aplicar
+normalización, limitador, nuevos presets ni valores de plantilla sobre la sesión
+existente sin evidencia de un problema. Esta decisión no cambia los valores de
+las plantillas para proyectos nuevos.
+
+Antes de evaluar otra toma, localizar la sesión reciente real y comprobar qué fuente
+usa la playlist activa; no asumir que sigue siendo la sesión anterior. Medir el WAV
+original con herramientas compatibles con float (pico, RMS y true peak), separando
+captura seca de fader y mezcla. No perseguir LUFS de máster en una pista de instrumento.
+Un pico inferior a 0 dBFS descarta alcanzar el techo digital en el archivo, pero no
+prueba ausencia de distorsión analógica, problemas audibles o errores de sincronía.
+Guardar cifras, nombres, rutas y evidencia en `private/capture-review-*/`, fuera de
+Git; documentar públicamente la decisión y los límites. La revisión actual valida
+niveles de captura, no una masterización, medición de latencia ni prueba de XRUNs.
