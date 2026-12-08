@@ -20,26 +20,7 @@ Las descargas deben estar autorizadas. Se usan cookies de Firefox por defecto; o
 
 ## Configuración privada
 
-Copiar `config/routing.example.json` a `config/routing.json`. El backend principal es
-`ALSA`; `device` debe coincidir exactamente con el nombre que muestra Ardour para la
-misma interfaz de entrada y salida. Confirmar físicamente qué `system:capture_N`
-recibe el instrumento y qué dos `system:playback_N` alimentan los auriculares.
-Los números del ejemplo son ilustrativos, no una detección del equipo.
-
-La configuración privada se excluye de Git; puede seleccionarse con
-`STUDIO_ROUTING_CONFIG`. La CLI lee los ajustes de Ardour 9 en
-`${XDG_CONFIG_HOME:-~/.config}/ardour9/config`; `STUDIO_ARDOUR_CONFIG` permite indicar
-otro archivo. Las rutas se resuelven desde la instalación, independientemente de PWD;
-los proyectos se crean en PWD. No fijar números de tarjeta ALSA que cambian al reconectar.
-
-Las conexiones externas ALSA se guardan con la clave `ALSA;;<device>`, contrastada con
-una sesión guardada por Ardour 9 (XML 7003). También se guardan las pistas hacia Master,
-Master y metrónomo hacia las salidas elegidas, y la indicación del motor/dispositivo.
-Esto no abre ni prueba físicamente la interfaz durante la creación.
-
-Para volver a JACK/PipeWire usar una configuración separada con `backend: "JACK"`,
-alias de puertos de ese motor y, opcionalmente, su perfil de calibración anterior.
-Nunca mezclar alias ni compensaciones entre backends.
+Copiar `config/routing.example.json` a `config/routing.json` y escribir el nombre real del puerto de instrumento del backend realmente utilizado (ALSA directo actualmente) y las dos salidas físicas L/R en `master_outputs`. Este archivo se excluye de Git. También se puede seleccionar un archivo privado con `STUDIO_ROUTING_CONFIG`. Confirmar señal y salidas en Ardour antes de grabar; guardar un nombre de puerto no verifica hardware ni latencia.
 
 No publicar contexto personal, inventarios del equipo, sesiones, medios, informes, logs ni respaldos. Mantenerlos fuera del repositorio o en `private/`. Los patrones de exclusión no eliminan datos ya publicados.
 
@@ -49,7 +30,7 @@ No publicar contexto personal, inventarios del equipo, sesiones, medios, informe
 python3 -m unittest discover -s tests -v
 ```
 
-Las pruebas de integración requieren las dependencias de audio y Ardour. No certifican escucha, calibración, XRUNs ni sincronía visual. Los comandos de diagnóstico, validación y sincronización descritos en AGENTS.md siguen pendientes. No se automatiza la publicación en Instagram.
+Las pruebas de integración requieren las dependencias de audio y Ardour. No certifican escucha, calibración, XRUNs ni sincronía visual. Los comandos `diagnose`, `validate`, `sync` (marcas manuales) y `export-wav` están implementados; véase el estado y los límites más abajo. No se automatiza la publicación en Instagram.
 
 ## Plantilla básica de `studio new`
 
@@ -62,77 +43,17 @@ La plantilla se genera mediante los scripts Lua y el ruteo de la sesión nueva; 
 - Monitorizar disco en el instrumento para escuchar las tomas; escucha de entrada mediante Direct Monitor físico. No cambia preferencias globales ni controles de la interfaz.
 - La ganancia analógica y el volumen de auriculares no forman parte de la plantilla. Comprobar picos de entrada entre −12 y −6 dBFS con los rasgueos más fuertes.
 
-Esta plantilla sustituye el punto de partida genérico de −6 dB del acompañamiento. No contiene perfil de exportación nuevo ni corrección audiovisual. En ALSA, Ardour gestiona la compensación de latencia y la CLI consulta sus ajustes guardados; ver la sección de calibración. No modifica sesiones existentes.
+La plantilla básica se conserva como predeterminada. La variante `--profile professional` es independiente y solo se aplica al crear sesiones nuevas. Los perfiles de formato están en `presets/`; no se instalan en preferencias globales. La ruta ALSA no ejecuta PipeWire ni aplica compensación adicional. No se modifican sesiones existentes.
 
-Verificación de la migración ALSA: 9 pruebas aprobadas, incluida creación real de sesiones con las utilidades Ardour 9, audio sintético mono/estéreo, rutas Unicode, conservación del audio, no sobrescritura, EQ, Monitorizar disco y conexiones al Master. Se comprobaron conexiones ALSA, compatibilidad JACK y rechazo de backend, dispositivo, frecuencia o perfiles mezclados incompatibles. En ALSA no se ejecutan comandos PipeWire ni se escriben preferencias. No se realizó una nueva medición física, prueba de XRUNs ni exportación audiovisual.
+Verificación de esta implementación: pasaron las pruebas de integración con fuentes sintéticas mono a 44,1 kHz y estéreo a 48 kHz, nombres Unicode, conservación del audio, ausencia de sobrescritura, EQ, monitorización de disco y conexiones exclusivas al Master con salida L/R. No se realizó una nueva prueba física de grabación ni de exportación audiovisual.
 
-## ALSA, monitorización y calibración integrada
+## Calibración local de grabación — ALSA directo
 
-1. Conectar instrumento y auriculares a la misma interfaz. Activar INST cuando
-   corresponda y ajustar ganancia física sin clipping.
-2. En Configuración de audio/MIDI de Ardour elegir **ALSA** y la misma interfaz de
-   entrada y salida, a **48000 Hz**. Conservar el buffer estable de la configuración
-   actual; no imponer el de una plantilla nueva a una sesión existente.
-3. Conectar la entrada física del instrumento a la pista mono; las dos pistas al
-   Master y Master a L/R de la interfaz. La referencia no lleva entradas físicas.
-4. Para grabar, **Direct Monitor encendido** en la interfaz y **Monitorizar disco**
-   en la pista del instrumento. Así se escucha la entrada por hardware y la canción
-   desde Ardour. La escucha directa es seca: ACE EQ se oye al reproducir la toma.
-5. Armar solo la pista del instrumento y activar grabación y reproducción. Verificar
-   señal, ausencia de duplicación y una toma corta antes de grabar la interpretación.
+Estado comunicado por el usuario: Ardour utiliza ALSA directo y realiza automáticamente su calibración de latencia. No se conocen todavía los valores efectivos de frecuencia, período, número de períodos ni compensación en muestras. Mantener la configuración que funciona; 48 kHz y 256 muestras (512 si hay XRUNs) son objetivos iniciales, no mediciones. La duración de un período es N × 1000 / Fs ms; a 48 kHz y 256 muestras son 5,33 ms. Dos períodos equivalen a 10,67 ms, no a una medición de latencia física. Direct Monitor evita el recorrido por el DAW, con latencia perceptiva mínima.
 
-`studio calibration` muestra la configuración ALSA **guardada** de Ardour, incluidas
-sus latencias de entrada y salida. `studio calibration --apply` en ALSA hace la misma
-comprobación de solo lectura: no escribe preferencias ni aplica offsets. No es una
-medición, ni certifica que el motor activo o el hardware coincidan con el archivo.
-`studio new` y `studio finish` comprueban esa configuración antes de crear sesiones:
-requieren ALSA activo guardado, misma interfaz y 48 kHz. Guardar y cerrar Ardour antes
-de ejecutar la CLI. No se llama a `pw-cli`, `pw-dump` ni `pw-metadata` en este flujo.
+**Implementado:** `studio calibration` consulta ajustes ALSA guardados; no certifica el motor activo. `--apply` en ALSA devuelve error sin cambios: la calibración corresponde a Ardour. `new` y `finish` no llaman a PipeWire en ALSA ni necesitan su perfil. Un backend ausente o desconocido se rechaza; los perfiles legacy se conservan sin migrarlos. La alternativa JACK exige `backend: "JACK"`; su aplicación solo ocurre por petición explícita mediante `calibration --apply`. La creación ya no reaplica ajustes JACK automáticamente.
 
-### Medir desde Ardour
-
-Cambiar a ALSA no mide automáticamente la latencia. Permite utilizar el procedimiento
-integrado de Ardour, que necesita una conexión física de retorno:
-
-1. Guardar la sesión musical y abrir una sesión independiente de prueba sin plugins.
-2. Anotar dispositivo, frecuencia, buffer, períodos y latencias actuales.
-3. Desconectar el instrumento; conectar una salida LINE a una entrada LINE con cable.
-   Apagar phantom y **Direct Monitor**, usar niveles bajos y desconectar la salida
-   de la pista de retorno para evitar realimentación. No usar la entrada de micrófono.
-4. En Configuración de audio/MIDI, usar la calibración de **audio** de Ardour y elegir
-   los puertos del cable de retorno. Aplicar el resultado allí cuando la medición sea
-   estable. No copiar el offset de PipeWire ni sumarlo a las latencias de ALSA.
-5. Verificar con una grabación de pulsos en la sesión de prueba. Si cambian dispositivo,
-   ruta, frecuencia o buffer, volver a comprobar. Un número guardado no demuestra que
-   esta verificación se haya realizado.
-6. Retirar el cable, reconectar instrumento, restaurar INST y **Direct Monitor**,
-   mantener Monitorizar disco y comprobar escucha/grabación musical.
-
-Ardour conserva sus ajustes por motor/dispositivo. La CLI no los sobrescribe ni ajusta
-servicios. Para deshacer, restaurar en Ardour los valores anotados o una copia previa
-con Ardour cerrado. La compensación afecta nuevas capturas; no desplaza tomas existentes.
-La sincronización con cámara requiere sus propias marcas iniciales y finales.
-
-Fuentes: [configuración de audio/MIDI](https://manual.ardour.org/sessions-tracks/sessions/audiomidi-setup/)
-y [latencia y compensación](https://manual.ardour.org/synchronization/latency-and-latency-compensation/).
-
-### Compatibilidad anterior con JACK/PipeWire
-
-Con un perfil **JACK explícito**, `studio calibration --apply` mantiene la reaplicación
-idempotente de `ProcessLatency`. `new` y `finish` pueden preparar temporalmente frecuencia,
-buffer y compensación de ese perfil; afecta al motor compartido, por lo que no se debe
-usar mientras otra sesión esté grabando. Los campos heredados son `samples`, `sample_rate`,
-`buffer_samples`, `input_alias` y `node_match`. Solo usar un perfil físicamente validado
-para esa identidad y ruta. No se reutiliza en ALSA: el cargador rechaza esa mezcla.
-Conservar los perfiles y mediciones anteriores en respaldos privados para una reversión.
-
-## Migración de proyectos existentes
-
-El cambio de backend no requiere mover medios, tomas ni exportaciones. `new` y `finish`
-no migran sesiones existentes. Revisar su ruteo en Ardour y conservar los niveles,
-plugins, posiciones, rangos y destinos de exportación que ya tengan. Antes de editar,
-guardar, cerrar Ardour y respaldar. La documentación local debe reflejar el backend
-actual; los logs y respaldos antiguos son evidencia histórica y no se reescriben.
+La auditoría inicial no encontró PCM activos legibles: frecuencia, buffer, períodos y latencia efectivos quedan sin verificar. Los ajustes persistidos se inspeccionaron localmente y no se publican. No se sobrescribió la calibración nativa. Si cambia dispositivo, frecuencia o buffer, verificar en Ardour si procede recalibrar; no trasladar offsets entre backends.
 
 ## Carpetas de cada proyecto
 
@@ -158,25 +79,95 @@ medios en la carpeta de instalación de la herramienta. Ardour permite elegir ot
 destino manualmente. Las sesiones existentes no se modifican; tampoco se cambian rangos,
 formato, normalización ni ajustes de exportación.
 
-## Estado de niveles de captura — revisión del 7 de diciembre de 2026
+## Criterios de mezcla y exportación para reels
 
-Se revisaron los archivos originales de las dos tomas de prueba más recientes y el
-ruteo de la sesión guardada. La última toma tiene margen adecuado para capturar el
-instrumento dentro del objetivo orientativo de picos entre −12 y −6 dBFS, sin alcanzar
-el techo digital. **Conservar la ganancia física actual y los ajustes de la sesión**;
-no se justifica normalizar, limitar ni cambiar EQ o faders por esta revisión.
+Objetivo: destacar la ejecución del bajo quinto con EMG activa sobre una canción norteña ya masterizada. Sin compras de hardware, sin micrófono adicional ni cambios de sistema innecesarios. Mantener captura seca, mono, centrada; acompañamiento estéreo a 5 s; Direct Monitor y ganancia física con picos −12 a −6 dBFS. No modificar la plantilla vigente hasta probar una variante independiente.
 
-La medición se realizó sobre la captura seca con FFmpeg `astats` y `ebur128=peak=true`,
-no sobre el medidor posterior al fader. El RMS global incluye pausas y los LUFS de una
-pista aislada no son un objetivo de masterización. El fader cambia la reproducción,
-no corrige una entrada analógica saturada. Confirmar el margen con los rasgueos más
-fuertes de cada interpretación; el volumen de auriculares se ajusta por separado.
+| Etapa | Punto de partida propuesto (no preset validado) |
+|---|---|
+| EQ del instrumento | Conservar ACE EQ vigente como referencia. Variante: HPF 35 Hz/12 dB por octava si necesario; 70 Hz −1 dB, 300 Hz −1,5 dB, 1,8 kHz +1,5 dB, 3,5 kHz +1 dB, 6 kHz +0,5 dB, 7,5 kHz −1 dB. Comprobar tipos de filtro y parámetros reales; usar bandas adicionales solo si están disponibles. |
+| Acompañamiento | −12,10 dB inicial; ajustar por canción. EQ complementaria opcional: probar −1,5 dB a 1,8 kHz y −1 dB a 3,5 kHz, sin compresión adicional por defecto. |
+| Compresión del instrumento | 2:1, ataque 25 ms, release 100 ms, knee suave; threshold ajustado a 2–3 dB de reducción en golpes fuertes. Comparar a igualdad de volumen. |
+| Reverb | Opcional, sala pequeña, 0,7 s, pre-delay 15 ms, wet orientativo 5–7 %; preferir bus estéreo si se usa. |
+| Master | Ajustar ganancia antes del limitador true peak si está disponible; techo −1 dBTP, reducción ocasional 0–2 dB; medidor posterior. Verificar el archivo final. |
+| Sonoridad | −13 LUFS-I como referencia, intervalo −14 a −12; no es requisito oficial de Instagram ni motivo para destruir dinámica. Medir el rango musical sin marcas. |
+| Exportación | Perfil propuesto `BajoQuinto_Reels_Professional`: WAV PCM 24-bit, 48 kHz, estéreo Master L/R, TPDF si disponible y apropiado, sin normalización, trim automático, remuestreo innecesario ni time stretch. Alternativa PCM16 si Edits no acepta PCM24. |
 
-Se confirmó en el archivo guardado el ruteo ALSA de entrada y salida y Monitorizar
-disco. No se modificaron medios, tomas, niveles, plugins, posición ni plantilla.
-Las mediciones, identidad de tomas y huellas de archivos se conservan exclusivamente
-en `private/capture-review-*/` junto al respaldo de esta documentación.
+Conservar `mix_sync.wav` con prerrollo y marcas iniciales/finales; opcional `reference_sync.wav` seco con mismo origen/rango y `mix_master.wav` limpio con offset documentado. Verificar compensación de plugins y que las marcas sigan audibles. En Edits alinear inicio y final, silenciar audio de cámara y recortar coordinadamente. No automatizar publicación.
 
-Estado: **niveles de captura adecuados en la toma analizada**. No equivale a certificar
-la mezcla exportada, la ausencia de distorsión analógica por escucha, XRUNs, calibración
-o sincronía audiovisual; esos aspectos no se verificaron en esta revisión.
+`studio validate ARCHIVO.wav` implementa análisis no destructivo con ffprobe y FFmpeg (`ebur128=peak=true`), informe de codec, frecuencia, canales, bits, duración, LUFS-I, true peak, pico de muestras y posibles indicios de clipping; no afirmar ausencia de clipping histórico por una sola medición. Informar límites, errores y métricas no disponibles. Validar formato, rango y reproducción en Edits; probar mono, auriculares y teléfono; comparar con referencias autorizadas a igual sonoridad. Ninguna métrica certifica por sí sola el protagonismo del instrumento.
+
+### Estado de implementación — 8 de diciembre de 2026
+
+La auditoría y los logs están en `private/`, excluidos de Git. Se inspeccionaron herramientas, metadatos LV2, preferencias y datos ALSA disponibles sin abrir la interfaz. Las preferencias de Ardour se compararon con la auditoría inicial: sin cambios. No se instalaron paquetes ni se modificaron servicios, grabaciones o sesiones existentes.
+
+```bash
+studio diagnose --output private/auditoria-nueva.json
+studio calibration
+studio new '/ruta/audio propio.wav' --name 'Proyecto nuevo' --profile professional
+studio finish '/ruta/carpeta preparada' --profile professional
+studio validate '/ruta/mix_sync.wav'
+studio validate '/ruta/mix_sync.wav' --music 5 185 --json
+```
+
+Los tiempos de ejemplo deben sustituirse por los del material real. `diagnose` exige un archivo de informe nuevo; su contenido es privado. Los nombres ALSA de la configuración son conexiones solicitadas, no prueba de señal física. Confirmar puerto de entrada y Master L/R en Ardour antes de grabar.
+
+### Variante profesional independiente
+
+Se crea por Lua oficial, con la misma referencia a 5 s, faders iniciales y captura mono seca de la básica. Solo EQ A queda activa. Todos los procesadores añadidos quedan **en bypass**, incluso al elegir `professional`:
+
+| Procesador | Implementación y límites |
+|---|---|
+| EQ A | ACE EQ vigente, conservada para comparación. |
+| HPF B | x42 EQ mono: 35 Hz, resonancia 0,7; el plugin carga y guarda esos controles. No se certificó por medición la pendiente de 12 dB/oct. |
+| EQ B | ACE EQ: shelves 70 Hz/−1 y 7500 Hz/−1 dB; bandas 300/−1,5, 1800/+1,5, 3500/+1 y 6000/+0,5 dB. Anchos 1,2 en 300/1800 y predeterminados en las otras dos. El ancho de ACE no se etiqueta como Q. |
+| Compresor | ACE mono: 2:1, 25 ms, 100 ms, knee 4 dB y makeup 0. Threshold conserva el predeterminado del plugin; ajustarlo con una toma para obtener 2–3 dB solo en golpes fuertes. |
+| Acompañamiento | ACE EQ opcional: 1800/−1,5 y 3500/−1 dB; sin compresor adicional. |
+| Reverb | Dragonfly Room estéreo al final de la cadena: decay 0,7 s, predelay 15 ms, tamaño 8 m. Dry 100 %, early 3 %, late 4 % son controles independientes, **no** un wet total calibrado del 7 %. No hay bus de reverb adicional. |
+| Master | LSP Limiter Stereo en modo declarado por el plugin «True Peak/24 bit», threshold equivalente a −1 dB, ganancias de entrada/salida unidad, boost y regulación automática desactivados, dither desactivado. |
+
+Se contrastaron identificadores y controles con los TTL instalados y con el estado guardado por Ardour. Si falta un plugin o un control, la creación falla conservando la carpeta parcial; no se instala nada ni se sustituye silenciosamente. La variante requiere estos plugins además de las dependencias básicas.
+
+Para comparar EQ B, desactivar A y activar B; añadir HPF solo si es necesario. Comparar a igual volumen, sin sumar A y B. Activar compresión/reverb únicamente tras escuchar la toma. El limitador está antes del fader de Master: usar su **Input gain** como ganancia previa y mantener el fader posterior a 0 dB. Buscar reducción ocasional de 0–2 dB y medir el archivo final; no subir ganancia automáticamente para alcanzar −13 LUFS-I. Conservar marcas audibles o una referencia seca de idéntico rango.
+
+La prueba sintética activó el limitador y verificó true peak entre −2 y −0,9 dBTP según FFmpeg, con duración conservada. Esto no garantiza techo exacto para cualquier señal: validar cada exportación con objetivo ≤ −1 dBTP y reducir conservadoramente si lo supera. Falta comparar PDC, transitorios y reverb activa sobre una interpretación real.
+
+### Exportación y validación
+
+`presets/BajoQuinto_Reels_Professional.format` y la alternativa `_PCM16.format` usan la estructura de los perfiles de la instalación inspeccionada: WAV, 48 kHz, PCM24/16, TPDF, sin normalización ni trim. **No se instalaron globalmente ni se verificó su selección en la GUI.** Para usarlos allí, con Ardour cerrado y previa copia de seguridad, copiar sin sobrescribir a la carpeta de perfiles de exportación detectada por `diagnose`; alternativamente reproducir esos ajustes en el diálogo de exportación y guardar un formato nuevo. No confundir formato con preset completo: Master L/R y rango explícito se eligen en cada exportación.
+
+La ruta CLI verificada para cuantización con TPDF parte de una mezcla Master estéreo exportada por Ardour a WAV float/48 kHz, sin dither. No pasarle un archivo entero ya cuantizado:
+
+```bash
+studio export-wav '/ruta/mix_float.wav' '/ruta/mix_sync.wav' --start 0 --end 190 --json
+studio export-wav '/ruta/mix_float.wav' '/ruta/mix_sync_16.wav' --start 0 --end 190 --bits 16
+```
+
+`export-wav` rechaza destinos existentes; aplica TPDF una sola vez, no normaliza ni limita. `--gain-db -0.5` permite una atenuación explícita, sin compresión; la ganancia positiva se rechaza. Solo el rango solicitado se conserva, alineado a muestras: incluir prerrollo, marcas finales y cola. El informe devuelve el offset respecto al archivo float de origen. Para un máster musical limpio usar otro destino y otro rango, guardando ese offset; la referencia seca requiere render separado desde Ardour con idéntico origen/rango. No hay exportación automática de referencia seca ni reconocimiento de marcas.
+
+`validate` mide con `astats` (pico de muestra y RMS aptos para float) y `ebur128=peak=true` (LUFS-I y true peak por sobremuestreo). `--music INICIO FIN` mide sonoridad musical separada del archivo completo; las comprobaciones de pico abarcan todo el archivo. Silencio, señales bajo la puerta EBU y métricas ausentes se indican, no se presentan como mediciones válidas. Las señales muy breves pueden no proporcionar LUFS-I. Un pico a escala es indicio, no prueba concluyente de clipping; tampoco demuestra ausencia de saturación analógica previa.
+
+Códigos de salida: **0** análisis sin advertencias; **1** fallo técnico, dependencia ausente o archivo inválido; **2** advertencias de formato/sonoridad/picos o métricas no disponibles. Los errores de sintaxis de argumentos también devuelven 2 mediante argparse. En `export-wav`, código 2 puede acompañar un WAV correctamente creado: revisar el informe antes de repetir. `--json` escribe JSON en stdout; guardarlo localmente sin sobrescribir otro informe. Los fallos técnicos van a stderr.
+
+### Diagnóstico manual de sincronía
+
+```bash
+studio sync '/ruta/video.mp4' '/ruta/mix_sync.wav' \
+  --audio-marks 2 182 --video-marks 3 183.018 --uncertainty 0.01 --json
+```
+
+Marcar el mismo golpe inicial y final en ambos medios. Las marcas son segundos desde el origen de cada timeline, no PTS absolutos. El resultado informa offset `a0−v0`, deriva `Tv−Ta`, ppm, muestras a 48 kHz y fotogramas al FPS medio racional real. Transformación: `t_audio = a0 + (t_video−v0) × Ta/Tv`; factor de velocidad del video `Tv/Ta`. Offset positivo desplaza video más tarde; deriva positiva indica intervalo de video más largo. `--uncertainty` es una incertidumbre aportada por quien marca, no una estimación automática.
+
+Se muestran start_time de los flujos para revisar sus orígenes, sin sumar offsets implícitos. Se rechazan intervalos inválidos y marcas fuera de duración. **Pendiente:** detección automática/correlación, extracción de referencia de cámara, inspección completa de PTS/VFR/discontinuidades y detección de deriva no lineal. Dos marcas no certifican sincronía ni CFR. No se corrige video ni se toca audio: verificar al inicio, medio y final, y visualmente con la púa. Si las marcas son ambiguas, repetir la selección manual o la prueba.
+
+### Pruebas, límites y recuperación
+
+**Resultado final: 17 pruebas pasadas**, incluidas exportaciones reales de Ardour. `git diff --check` y compilación Python sin errores. Los fallos iniciales del aislamiento y su repetición constan en los logs privados.
+
+La regresión se ejecuta con `python3 -m unittest discover -s tests -v`. Requiere las utilidades y plugins locales; no usa Internet ni grabaciones del usuario. La ejecución inicial de Ardour dentro del aislamiento falló al crear sesiones. Fuera de ese aislamiento pasaron las pruebas con sesiones temporales independientes; no se ocultó el fallo como éxito.
+
+Cobertura: rutas ALSA sin comandos PipeWire (incluidos errores/backend desconocido), conservación de preferencias sintéticas, calibración legacy explícita, básica y profesional, Unicode, importación a 5 s, no sobrescritura, plugins en bypass y parámetros guardados, exportación real mediante `ardour9-export` a PCM16/24, render sintético con limitador activado, análisis mono/estéreo 44,1/48 kHz PCM16/24/float, silencio, float sobre escala, dependencias/entradas inválidas, TPDF, offset/deriva de ambos signos y FPS 30000/1001. La exportación directa de Ardour prueba formato/rango; no certifica que esa utilidad aplique el perfil `.format` ni TPDF. La cuantización TPDF se ejerce por `export-wav`.
+
+Pendiente con usuario: abrir la variante en GUI, comprobar conexión y señal físicas, ganancia EMG y Direct Monitor; toma de 10–15 min con XRUNs observados, ausencia de clipping y doble monitorización; comprobar compensación de plugins y transitorios; comparación A/B a igual volumen, bordones, rasgueo y aspereza, escucha mono/auriculares/teléfono; importar PCM24 (o PCM16) en Edits y comprobar marcas iniciales/finales. No se declara calibrado, sincronizado ni de grado profesional un resultado sin estas pruebas.
+
+Recuperación: seguir usando `--profile basic` para proyectos nuevos. En la variante, dejar extras en bypass y EQ A activa restaura el punto de partida de mezcla. No ejecutar los Lua directamente sobre sesiones existentes. `finish` rechaza `session/` existente: ante fallo conservar carpeta parcial y logs, crear otro destino o mover manualmente la carpeta parcial a un respaldo tras cerrar Ardour; nunca borrarla si contiene tomas. Las modificaciones XML de sesiones nuevas tienen respaldos fechados. Los perfiles no alteraron preferencias globales; si se instalan manualmente, retirar solo los archivos añadidos con Ardour cerrado. Las exportaciones son archivos nuevos; conservar fuentes y WAV float. No hay `setup`, `backup` ni `restore` implementados y no se ofrece reversión automática de cambios manuales.

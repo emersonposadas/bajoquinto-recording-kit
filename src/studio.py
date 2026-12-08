@@ -197,7 +197,7 @@ def configure_inputs(session):
     os.replace(pending, session)
 
 
-def finish(project, name):
+def finish(project, name, profile="basic"):
     project = project.resolve()
     session_dir = project / 'session'
     if session_dir.exists():
@@ -220,6 +220,10 @@ def finish(project, name):
     if not {'Master', 'Cancion_Original', 'Bajo_Quinto'} <= names:
         raise RuntimeError('Sesión incompleta: faltan pistas. Consulta preparation.log.')
     import_backing(session, project / 'backing.wav', log)
+    if profile == 'professional':
+        result = run([commands[1], str(Path(__file__).with_name('professional.lua')), str(session_dir), name], log)
+        if 'STUDIO_PROFESSIONAL_OK' not in result:
+            raise RuntimeError('No se pudo verificar la variante profesional; se conserva carpeta parcial.')
     configure_inputs(session)
     (session.parent / 'export').mkdir(exist_ok=True)
     instructions = project / 'LEEME.txt'
@@ -239,6 +243,11 @@ def finish(project, name):
         'Cancion_Original sin entradas físicas. Verificar medidor y salida Master antes de grabar.\n'
         'Bajo_Quinto incluye ACE EQ activo con ajustes iniciales; referencia sin efectos.\n'
         'Ganancia física de entrada manual: comprobar picos de −12 a −6 dBFS. No se verificó hardware ni sincronía.\n', encoding='utf-8')
+    if profile == 'professional':
+        with instructions.open('a', encoding='utf-8') as stream:
+            stream.write('Variante profesional: EQ B, HPF, compresor, EQ complementaria, reverb estéreo y limitador en bypass.\n'
+                         'Para comparar B, desactivar EQ A; no sumar ambas. Ajustar threshold con toma real.\n'
+                         'Master: ganancia previa dentro del limitador; mantener fader posterior a 0 dB. Medir WAV final.\n')
     print(f'Sesión Ardour creada: {session}\nReferencia importada en Cancion_Original: 5 s, −12,10 dB, sin efectos.')
 
 
@@ -284,7 +293,7 @@ def create(args):
     if audio['codec_name'] != 'pcm_f32le' or audio['sample_rate'] != '48000':
         raise RuntimeError('El WAV generado no cumple el formato esperado.')
     (project / 'format.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    finish(project, name)
+    finish(project, name, args.profile)
 
 
 def main(argv=None):
@@ -298,15 +307,56 @@ def main(argv=None):
     cookies.add_argument('--no-cookies', action='store_const', const=None, dest='cookies_from_browser', help='Descargar sin cookies.')
     complete = sub.add_parser('finish', help='Crear sesión en una carpeta preparada, sin descargar de nuevo.')
     complete.add_argument('project', type=Path)
+    for command in (new, complete):
+        command.add_argument('--profile', choices=('basic', 'professional'), default='basic')
     cal = sub.add_parser('calibration', help='ALSA: consultar ajustes guardados de Ardour; JACK: verificar perfil privado.')
-    cal.add_argument('--apply', action='store_true', help='JACK: reaplicar perfil; ALSA: solo comprobar, calibración gestionada por Ardour.')
+    cal.add_argument('--apply', action='store_true', help='JACK explícito: reaplicar perfil; ALSA: rechazar sin cambios, calibrar en Ardour.')
+    ex = sub.add_parser('export-wav', help='Cuantizar mezcla float/48 kHz a PCM con TPDF, sin sobrescribir.')
+    ex.add_argument('source', type=Path)
+    ex.add_argument('destination', type=Path)
+    ex.add_argument('--start', type=float, required=True)
+    ex.add_argument('--end', type=float, required=True)
+    ex.add_argument('--bits', type=int, choices=(16,24), default=24)
+    ex.add_argument('--gain-db', type=float, default=0)
+    ex.add_argument('--json', action='store_true')
+    diag = sub.add_parser('diagnose', help='Auditoría de solo lectura, informe privado nuevo.')
+    diag.add_argument('--output', type=Path, required=True)
+    val = sub.add_parser('validate', help='Medir audio sin modificarlo.')
+    val.add_argument('audio', type=Path)
+    val.add_argument('--json', action='store_true')
+    val.add_argument('--music', nargs=2, type=float, metavar=('INICIO', 'FIN'))
+    sy = sub.add_parser('sync', help='Diagnóstico con marcas manuales, sin corrección.')
+    sy.add_argument('video', type=Path)
+    sy.add_argument('audio', type=Path)
+    sy.add_argument('--audio-marks', nargs=2, type=float, required=True)
+    sy.add_argument('--video-marks', nargs=2, type=float, required=True)
+    sy.add_argument('--uncertainty', type=float, default=0)
+    sy.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'export-wav':
+            from .export import export_wav
+            from .analysis import display
+            report = export_wav(args.source, args.destination, args.start, args.end, args.bits, args.gain_db)
+            display(report, args.json)
+            return report['exit_code']
+        if args.command == 'diagnose':
+            from .diagnose import diagnose
+            diagnose(args.output)
+            return 0
+        if args.command in ('validate', 'sync'):
+            from .analysis import validate, sync, display
+            if args.command == 'validate':
+                report = validate(args.audio, args.music)
+            else:
+                report = sync(args.video, args.audio, args.audio_marks, args.video_marks, args.uncertainty)
+            display(report, args.json)
+            return report.get('exit_code', 0)
         if args.command == 'calibration':
             from .calibration import calibration
             return 0 if calibration(apply=args.apply) else 1
         elif args.command == 'finish':
-            finish(args.project, args.project.resolve().name)
+            finish(args.project, args.project.resolve().name, args.profile)
         else:
             create(args)
     except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError, subprocess.SubprocessError) as error:

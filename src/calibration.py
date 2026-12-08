@@ -114,13 +114,16 @@ def alsa_settings(config):
 
 
 def calibration(apply=False, prepare=False):
-    # Compatibilidad con perfiles JACK anteriores sin clave backend.
+    # Un perfil legacy se conserva, pero exige selección explícita de backend.
     routing = Path(os.environ.get('STUDIO_ROUTING_CONFIG', str(Path(__file__).resolve().parents[1] / 'config/routing.json')))
     config = json.loads(routing.read_text())
     if config.get('backend') == 'ALSA':
         from .routing import load_routing
-        return alsa_settings(load_routing())
-    if config.get('backend', 'JACK') != 'JACK':
+        result = alsa_settings(load_routing())
+        if apply:
+            raise RuntimeError('ALSA: --apply no está soportado; calibrar en Ardour. No se modificó nada.')
+        return result
+    if config.get('backend') != 'JACK':
         raise ValueError('Backend de calibración no soportado.')
     return pipewire_calibration(apply=apply, prepare=prepare)
 
@@ -132,7 +135,7 @@ def prepare_recording():
     if config['backend'] == 'ALSA':
         return alsa_settings(config)
     if config.get('calibration'):
-        if not calibration(apply=True, prepare=True):
+        if not calibration(apply=False, prepare=False):
             raise RuntimeError('La calibración no está activa.')
     else:
         print('Sin perfil local de calibración: sesión preparada sin compensación verificada.')

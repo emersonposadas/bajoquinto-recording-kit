@@ -28,7 +28,7 @@ class CalibrationTests(unittest.TestCase):
             return f'ProcessLatency:quantum\n Float 0\nProcessLatency:rate\n Int {self.value}\nProcessLatency:ns\n Long 0'
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/'routing.json'
-            p.write_text(json.dumps({'instrument_input':'test:in','calibration':{
+            p.write_text(json.dumps({'backend':'JACK','instrument_input':'test:in','calibration':{
                 'samples':123,'sample_rate':48000,'buffer_samples':256,
                 'input_alias':'test:in','node_match':{'node.name':'test'}}}))
             with patch.dict(os.environ, STUDIO_ROUTING_CONFIG=str(p)), patch('src.calibration.command', side_effect=command):

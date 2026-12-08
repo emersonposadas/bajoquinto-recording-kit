@@ -27,7 +27,8 @@ class AlsaTests(unittest.TestCase):
         before = self.ardour.read_bytes()
         with patch('src.calibration.command', side_effect=AssertionError('No llamar PipeWire')):
             self.assertTrue(calibration())
-            self.assertTrue(calibration(apply=True))
+            with self.assertRaises(RuntimeError):
+                calibration(apply=True)
             self.assertTrue(prepare_recording())
         self.assertEqual(self.ardour.read_bytes(), before)
 
@@ -46,3 +47,13 @@ class AlsaTests(unittest.TestCase):
                 self.config.write_text(json.dumps(dict(self.routing, **change)))
                 with self.assertRaises(ValueError):
                     load_routing()
+
+    def test_unknown_backend_and_error_paths_never_call_pipewire(self):
+        with patch('src.calibration.command', side_effect=AssertionError('No llamar PipeWire')):
+            for backend in (None, '', 'unknown'):
+                self.config.write_text(json.dumps(dict(self.routing, backend=backend)))
+                with self.assertRaises(ValueError):calibration(apply=True)
+            self.config.write_text(json.dumps(self.routing))
+            self.ardour.write_text('<invalid')
+            import xml.etree.ElementTree as ET
+            with self.assertRaises(ET.ParseError):calibration(apply=True)
