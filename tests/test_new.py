@@ -36,7 +36,7 @@ class NewTests(unittest.TestCase):
                                 '-ar', str(rate), str(source)], check=True)
                 original = source.read_bytes()
                 name = f'Proyecto ñ {channels}'
-                command = [str(CLI), 'new', str(source), '--name', name]
+                command = [str(CLI), 'new', str(source), '--name', name, '--profile', 'basic']
                 result = subprocess.run(command, cwd=root, capture_output=True, text=True, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((root/name/'session'/(name + '.ardour')).is_file())

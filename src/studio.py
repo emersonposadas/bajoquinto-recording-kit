@@ -200,7 +200,7 @@ def configure_inputs(session, mic_input=None):
     os.replace(pending, session)
 
 
-def finish(project, name, profile="basic", mic_input=None):
+def finish(project, name, profile="integrated", mic_input=None):
     project = project.resolve()
     session_dir = project / 'session'
     if session_dir.exists():
@@ -229,6 +229,10 @@ def finish(project, name, profile="basic", mic_input=None):
         result = run([commands[1], str(Path(__file__).with_name('professional.lua')), str(session_dir), name, profile], log)
         if 'STUDIO_PROFESSIONAL_OK' not in result:
             raise RuntimeError('No se pudo verificar la variante profesional; se conserva carpeta parcial.')
+    if profile == 'integrated':
+        result = run([commands[1], str(Path(__file__).with_name('integrated.lua')), str(session_dir), name], log)
+        if 'STUDIO_INTEGRATED_OK' not in result:
+            raise RuntimeError('No se pudo verificar el balance integrado; se conserva carpeta parcial.')
     configure_inputs(session, mic_input)
     (session.parent / 'export').mkdir(exist_ok=True)
     instructions = project / 'LEEME.txt'
@@ -236,7 +240,7 @@ def finish(project, name, profile="basic", mic_input=None):
         from datetime import datetime, timezone
         backup = instructions.with_name('LEEME-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.bak')
         shutil.copy2(instructions, backup)
-    backing_db = '−21,32' if profile == 'featured' else '−12,10'
+    backing_db = '−32,37' if profile == 'integrated' else ('−21,32' if profile == 'featured' else '−12,10')
     instructions.write_text(
         'Sesión Ardour creada en session/: tres pistas y Master, 48 kHz.\n'
         'Exportaciones: session/export/, carpeta predeterminada de Ardour.\n'
@@ -250,14 +254,19 @@ def finish(project, name, profile="basic", mic_input=None):
         'Bajo_Quinto incluye ACE EQ activo con ajustes iniciales; referencia sin efectos.\n'
         'Ganancia física de entrada manual: comprobar picos de −12 a −6 dBFS. No se verificó hardware ni sincronía.\n', encoding='utf-8')
     with instructions.open('a', encoding='utf-8') as stream:
-        stream.write('Microfono: mono, sin plugins, MonitorDisk, desarmado, fader inicialmente −∞.\n'
-                         'Armar Bajo_Quinto y Microfono para grabar simultáneamente; comprobar Input 2 físicamente.\n'
+        stream.write(('Microfono: mono, sin plugins, MonitorDisk, desarmado, fader −3 dB.\n' if profile == 'integrated' else 'Microfono: mono, sin plugins, MonitorDisk, desarmado, fader inicialmente −∞.\n')
+                         + 'Armar Bajo_Quinto y Microfono para grabar simultáneamente; comprobar Input 2 físicamente.\n'
                          'El fader no reduce la captura seca ni el Direct Monitor. Subir gradualmente al mezclar.\n'
                          'Revisar fase en mono y picos del Master; conservar marcas y posiciones originales.\n')
     if mic_input is None:
         with instructions.open('a', encoding='utf-8') as stream:
             stream.write('Microfono sin entrada asignada: seleccionar Input 2 en Ardour antes de armar.\n')
         print('Aviso: Microfono sin entrada asignada; selecciona Input 2 en Ardour.')
+    if profile == 'integrated':
+        with instructions.open('a', encoding='utf-8') as stream:
+            stream.write('Balance integrado aprobado: pastilla 0 dB con EQ A, micro −3 dB, Master fader 0 dB y Trim +11 dB.\n'
+                         'Sin compresor, reverb ni limitador adicionales. No volver a sumar +11 dB al exportar.\n'
+                         'Comprobar picos con cada toma/canción; los niveles no garantizan ausencia de clipping.\n')
     if profile == 'professional':
         with instructions.open('a', encoding='utf-8') as stream:
             stream.write('Variante profesional: EQ B, HPF, compresor, EQ complementaria, reverb estéreo y limitador en bypass.\n'
@@ -333,7 +342,7 @@ def main(argv=None):
     complete.add_argument('project', type=Path)
     for command in (new, complete):
         command.add_argument('--mic-input', metavar='PUERTO', help='Cambiar entrada de Microfono: configuración privada o Input 2 en ALSA por defecto.')
-        command.add_argument('--profile', choices=('basic', 'professional', 'featured'), default='basic')
+        command.add_argument('--profile', choices=('basic', 'professional', 'featured', 'integrated'), default='integrated', help='Balance inicial (predeterminado: integrated, aprobado con micrófono).')
     cal = sub.add_parser('calibration', help='ALSA: consultar ajustes guardados de Ardour; JACK: verificar perfil privado.')
     cal.add_argument('--apply', action='store_true', help='JACK explícito: reaplicar perfil; ALSA: rechazar sin cambios, calibrar en Ardour.')
     ex = sub.add_parser('export-wav', help='Cuantizar mezcla float/48 kHz a PCM con TPDF, sin sobrescribir.')

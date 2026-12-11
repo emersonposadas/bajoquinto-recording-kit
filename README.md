@@ -12,11 +12,28 @@ studio new '/ruta/al/audio.wav' --name 'Prueba local'
 studio finish '/ruta/al/proyecto'
 ```
 
-`new` rechaza destinos existentes y conserva la fuente. Prepara WAV float de 32 bits a 48 kHz y crea una sesión nueva con tres pistas y Master. Importa el acompañamiento a 5 s con fader −12,10 dB, sin efectos. El instrumento incluye ACE EQ y monitorización de disco; activar Direct Monitor físicamente para escuchar el instrumento al grabar. `finish` completa una carpeta preparada solo si no existe `session/`. No sobrescribir grabaciones originales.
+`new` rechaza destinos existentes y conserva la fuente. Prepara WAV float de 32 bits a 48 kHz y crea una sesión nueva con tres pistas y Master. Importa el acompañamiento a 5 s con el balance `integrated` aprobado, sin efectos en la canción. El instrumento incluye ACE EQ y monitorización de disco; activar Direct Monitor físicamente para escuchar el instrumento al grabar. `finish` completa una carpeta preparada solo si no existe `session/`. No sobrescribir grabaciones originales.
 
 Requiere Python 3, FFmpeg/ffprobe, yt-dlp y las utilidades Ardour 9 `ardour9-new_session` y `ardour9-lua`, además de ACE EQ. La importación admite XML 7003. Comprobar compatibilidad en el entorno de destino.
 
 Las descargas deben estar autorizadas. Se usan cookies de Firefox por defecto; opciones: `--cookies-from-browser PERFIL` o `--no-cookies`. Se conserva `--remote-components ejs:npm`. No se registran cookies ni salida de yt-dlp.
+
+## Balance predeterminado aprobado: `integrated`
+
+`studio new` y `studio finish` usan ahora `integrated` sin necesidad de opciones. Reproduce el balance de la segunda prueba aprobada con pastilla y micrófono, incluyendo la ganancia global que antes se añadía al WAV:
+
+| Control | Valor inicial |
+|---|---|
+| Cancion_Original | −32,37 dB, a 5 s, sin efectos |
+| Bajo_Quinto | 0 dB, EQ A básica activa |
+| Microfono | −3 dB, mono centrado, sin plugins, desarmado, MonitorDisk |
+| Master | Fader 0 dB, **Trim +11 dB**, sin limitador ni otros plugins |
+
+No sumar otra vez +11 dB al exportar ni aplicar la atenuación −0,3 dB específica de `featured`. La ganancia del Master no altera los archivos capturados ni Direct Monitor. Mantener el rango explícito y exportar PCM24/48 kHz con TPDF una sola vez. La sonoridad y el techo de la prueba aprobada corresponden a aquella toma: con otra interpretación/canción comprobar picos y el WAV final; este perfil no limita ni normaliza automáticamente.
+
+La plantilla no contiene audio, automatizaciones ni nombres de proyectos personales. Para recuperar los puntos de partida anteriores, seleccionar `--profile basic`, `--profile professional` o `--profile featured`; permanecen sin alterar. Las sesiones ya creadas no se modifican. Para grabar el micro solo hace falta armar su pista; para excluir una toma previa de la mezcla, silenciarla.
+
+Verificación de `integrated`: **23 pruebas pasadas** en la regresión completa, incluida creación real sin `--profile`, ganancias guardadas, micrófono desarmado, ausencia de medios heredados y exportaciones Ardour de regresión. Compilación Python y `git diff --check` correctos. Los ensayos usaron sesiones temporales; no certifican el resultado acústico de una toma nueva.
 
 ## Configuración privada
 
@@ -32,7 +49,7 @@ python3 -m unittest discover -s tests -v
 
 Las pruebas de integración requieren las dependencias de audio y Ardour. No certifican escucha, calibración, XRUNs ni sincronía visual. Los comandos `diagnose`, `validate`, `sync` (marcas manuales) y `export-wav` están implementados; véase el estado y los límites más abajo. No se automatiza la publicación en Instagram.
 
-## Plantilla básica de `studio new`
+## Plantilla básica alternativa: `--profile basic`
 
 La plantilla se genera mediante los scripts Lua y el ruteo de la sesión nueva; no copia una sesión grabada. También se aplica con `studio finish`.
 
@@ -43,7 +60,7 @@ La plantilla se genera mediante los scripts Lua y el ruteo de la sesión nueva; 
 - Monitorizar disco en el instrumento para escuchar las tomas; escucha de entrada mediante Direct Monitor físico. No cambia preferencias globales ni controles de la interfaz.
 - La ganancia analógica y el volumen de auriculares no forman parte de la plantilla. Comprobar picos de entrada entre −12 y −6 dBFS con los rasgueos más fuertes.
 
-La plantilla básica se conserva como predeterminada. La variante `--profile professional` es independiente y solo se aplica al crear sesiones nuevas. Los perfiles de formato están en `presets/`; no se instalan en preferencias globales. La ruta ALSA no ejecuta PipeWire ni aplica compensación adicional. No se modifican sesiones existentes.
+La plantilla básica se conserva como alternativa explícita; `integrated` es el predeterminado. La variante `--profile professional` es independiente y solo se aplica al crear sesiones nuevas. Los perfiles de formato están en `presets/`; no se instalan en preferencias globales. La ruta ALSA no ejecuta PipeWire ni aplica compensación adicional. No se modifican sesiones existentes.
 
 Verificación de esta implementación: pasaron las pruebas de integración con fuentes sintéticas mono a 44,1 kHz y estéreo a 48 kHz, nombres Unicode, conservación del audio, ausencia de sobrescritura, EQ, monitorización de disco y conexiones exclusivas al Master con salida L/R. No se realizó una nueva prueba física de grabación ni de exportación audiovisual.
 
@@ -52,11 +69,11 @@ Verificación de esta implementación: pasaron las pruebas de integración con f
 `studio new` y `studio finish` crean siempre `Cancion_Original`, `Bajo_Quinto` y `Microfono`, con cualquiera de los perfiles. No hace falta una opción adicional:
 
 ```bash
-studio new '/ruta/audio propio.wav' --name 'Toma con micro' --profile featured
-studio finish '/ruta/carpeta preparada' --profile featured
+studio new '/ruta/audio propio.wav' --name 'Toma con micro'
+studio finish '/ruta/carpeta preparada'
 ```
 
-**Para usar el micrófono:** activar el botón de armado de grabación de `Microfono` junto al de `Bajo_Quinto`. **Para grabar solo la EMG:** dejar `Microfono` desarmado. El armado decide qué pista graba; el fader decide cuánto aporta a la reproducción y mezcla. La pista nueva empieza desarmada, mono, centrada, sin plugins, con MonitorDisk, salida al Master y fader **−∞**. Subir ese fader para escuchar la toma o incorporarla a la mezcla; no reduce la captura seca ni el Direct Monitor físico. Desarmar una pista con tomas anteriores no silencia su reproducción: bajarla o silenciarla si no debe sonar.
+**Para usar el micrófono:** activar el botón de armado de grabación de `Microfono` junto al de `Bajo_Quinto`. **Para grabar solo la EMG:** dejar `Microfono` desarmado. El armado decide qué pista graba; el fader decide cuánto aporta a la reproducción y mezcla. La pista nueva empieza desarmada, mono, centrada, sin plugins, con MonitorDisk, salida al Master y fader **−3 dB en integrated** (**−∞ en los otros perfiles**). Ajustar ese fader para escuchar la toma o incorporarla a la mezcla; no reduce la captura seca ni el Direct Monitor físico. Desarmar una pista con tomas anteriores no silencia su reproducción: bajarla o silenciarla si no debe sonar.
 
 La entrada se elige en este orden: `--mic-input PUERTO`, campo opcional `microphone_input` de la configuración privada, o `system:capture_2` en ALSA (Input 2 solicitado). Confirmar su correspondencia física y señal en Ardour antes de grabar. No se inventan nombres JACK: sin puerto explícito/configurado, se crea la pista desconectada y se muestra aviso para seleccionarlo manualmente. El puerto debe ser distinto del instrumento. No se cambia configuración privada, backend ni calibración. Se conserva el perfil elegido y el acompañamiento a 5 s.
 
@@ -67,7 +84,7 @@ Actualización del flujo predeterminado: **22 pruebas pasadas**, incluida creaci
 1. Conectar el micrófono al conector de micrófono de Input 2 con el cable apropiado. Confirmar modelo y requisitos antes de activar 48 V; algunas interfaces conmutan phantom por grupos. La recomendación anterior de phantom apagado para la EMG no sustituye los requisitos del micrófono. Consultar [Focusrite sobre alimentación phantom](https://support.focusrite.com/hc/en-gb/articles/206675029-Using-condenser-and-dynamic-mics-simultaneously).
 2. Ajustar por separado las ganancias físicas con una interpretación fuerte, dejando margen, aproximadamente −12 a −6 dBFS. Usar auriculares para no grabar el acompañamiento por altavoces. Mantener escucha por hardware y evitar duplicarla con monitorización de entrada de Ardour; comprobar que Direct Monitor incluye ambas entradas. Véase [monitorización en Ardour](https://manual.ardour.org/recording/monitoring/).
 3. Armar **Bajo_Quinto y Microfono**, dejar el acompañamiento desarmado y grabar ambas con el mismo transporte. Conservar los golpes iniciales/finales y posiciones. Hacer una prueba corta y escuchar cada pista por separado; subir el fader del micro para escuchar su reproducción.
-4. Partir del balance EMG existente y subir gradualmente el micrófono desde −∞. Si recoge el mismo instrumento, usarlo inicialmente para aportar sonido acústico. Escuchar la suma en mono: si pierde cuerpo o suena hueca, probar otra colocación y comparar la polaridad del micro. Invertir polaridad no corrige cualquier retardo; no desplazar tomas ni copiar la calibración para compensar la distancia acústica. Cualquier ajuste temporal posterior requiere comparación en una copia, conservando originales y marcas.
+4. Partir del balance aprobado; para evaluar de nuevo su aporte, bajar el micro a −∞ y subirlo gradualmente. Si recoge el mismo instrumento, usarlo inicialmente para aportar sonido acústico. Escuchar la suma en mono: si pierde cuerpo o suena hueca, probar otra colocación y comparar la polaridad del micro. Invertir polaridad no corrige cualquier retardo; no desplazar tomas ni copiar la calibración para compensar la distancia acústica. Cualquier ajuste temporal posterior requiere comparación en una copia, conservando originales y marcas.
 5. No copiar automáticamente la EQ de la EMG al micro. Ajustar EQ, compresión y proporción según escucha; no hay porcentaje universal. Si el micrófono recoge voz u otra fuente, equilibrarlo como fuente independiente. Al sumar otra pista revisar picos y reducción del limitador: especialmente en `featured`, reducir su ganancia previa si trabaja continuamente. Conservar Master a 0 dB de partida y medir una exportación nueva con `studio validate`.
 
 La exportación continúa siendo Master estéreo, con el mismo rango y marcas. No requiere otra frecuencia ni cambiar buffer por sí solo; evaluar cambios solo ante fallos reales. Para volver al balance original bajar el micro a −∞ o silenciarlo; sus tomas se conservan.
@@ -167,10 +184,10 @@ La prueba sintética activó el limitador y verificó true peak entre −2 y −
 
 ```bash
 studio new '/ruta/audio propio.wav' --name 'Proyecto nuevo' --profile featured
-studio finish '/ruta/carpeta preparada' --profile featured
+studio finish '/ruta/carpeta preparada'
 ```
 
-Disponible para sesiones nuevas: reproduce los ajustes de mezcla de la comparación B aprobada. `basic` sigue siendo el predeterminado; `professional` conserva los extras en bypass. No convierte ni cambia sesiones existentes.
+Disponible para sesiones nuevas: reproduce los ajustes de mezcla de la comparación B aprobada. `integrated` es ahora el predeterminado; `professional` conserva los extras en bypass. No convierte ni cambia sesiones existentes.
 
 | Etapa | Estado inicial de `featured` |
 |---|---|
