@@ -2,6 +2,7 @@
   "backend": "ALSA",
   "device": "NOMBRE_EXACTO_EN_ARDOUR",
   "instrument_input": "system:capture_1",
+  "microphone_input": "system:capture_2",
   "master_outputs": [
     "system:playback_1",
     "system:playback_2"

@@ -57,7 +57,11 @@ class NewTests(unittest.TestCase):
                 self.assertEqual(connections[0].get('other'),
                                  input_port)
                 self.assertEqual(connections[0].get('for'), backend_key)
-                self.assertEqual(len(session.findall('./Routes/Route')), 3)
+                self.assertEqual(len(session.findall('./Routes/Route')), 4)
+                mic = session.find("./Routes/Route[@name='Microfono']")
+                self.assertIsNotNone(mic)
+                mic_connections = mic.findall("./IO[@direction='Input']/Port/ExtConnection")
+                self.assertEqual([c.get('other') for c in mic_connections], ['system:capture_2'] if channels == 2 else [])
                 instrument_playlist = session.find("./Playlists/Playlist[@id='" + session.find("./Routes/Route[@name='Bajo_Quinto']").get('audio-playlist') + "']")
                 self.assertFalse(instrument_playlist.findall('Region'))
                 master_ports = session.findall("./Routes/Route[@name='Master']/IO[@direction='Output']/Port")

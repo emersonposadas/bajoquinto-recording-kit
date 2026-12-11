@@ -127,27 +127,30 @@ def import_backing(session, backing, log):
         raise
 
 
-def configure_inputs(session):
+def configure_inputs(session, mic_input=None):
     """Guardar el ruteo configurado solo en la sesión nueva, nunca en una abierta."""
     from .routing import load_routing, connection_backend
     config = load_routing()
+    from .routing import microphone_port
+    mic_input = microphone_port(config, mic_input)
+    track_names = ('Cancion_Original', 'Bajo_Quinto', 'Microfono')
     backend_key = connection_backend(config)
     tree = ET.parse(session)
     root = tree.getroot()
-    for name in ('Cancion_Original', 'Bajo_Quinto'):
+    for name in track_names:
         io = root.find(f"./Routes/Route[@name='{name}']/IO[@direction='Input']")
         if io is None:
             raise RuntimeError(f'No se encontró la entrada de {name}.')
         ports = io.findall('Port')
-        if name == 'Bajo_Quinto' and len(ports) != 1:
+        if name in ('Bajo_Quinto', 'Microfono') and len(ports) != 1:
             raise RuntimeError('La pista de instrumento debe tener una entrada mono.')
         for port in ports:
             for connection in list(port):
                 if connection.tag in ('Connection', 'ExtConnection'):
                     port.remove(connection)
-            if name == 'Bajo_Quinto':
+            if name == 'Bajo_Quinto' or (name == 'Microfono' and mic_input is not None):
                 ET.SubElement(port, 'ExtConnection', {
-                    'for': backend_key, 'other': config['instrument_input']})
+                    'for': backend_key, 'other': mic_input if name == 'Microfono' else config['instrument_input']})
     # Reconstruir únicamente las conexiones de la sesión nueva.
     master = root.find("./Routes/Route[@name='Master']")
     master_inputs = master.findall("./IO[@direction='Input']/Port")
@@ -160,7 +163,7 @@ def configure_inputs(session):
                 port.remove(connection)
     for port, target in zip(master_outputs, config['master_outputs']):
         ET.SubElement(port, 'ExtConnection', {'for': backend_key, 'other': target})
-    for name in ('Cancion_Original', 'Bajo_Quinto'):
+    for name in track_names:
         ports = root.findall(f"./Routes/Route[@name='{name}']/IO[@direction='Output']/Port")
         if len(ports) != 2:
             raise RuntimeError(f'Salida estéreo requerida: {name}')
@@ -197,7 +200,7 @@ def configure_inputs(session):
     os.replace(pending, session)
 
 
-def finish(project, name, profile="basic"):
+def finish(project, name, profile="basic", mic_input=None):
     project = project.resolve()
     session_dir = project / 'session'
     if session_dir.exists():
@@ -208,6 +211,8 @@ def finish(project, name, profile="basic"):
     if not all(commands):
         raise RuntimeError('Faltan ardour9-new_session o ardour9-lua.')
     from .calibration import prepare_recording
+    from .routing import load_routing, microphone_port
+    mic_input = microphone_port(load_routing(), mic_input)
     prepare_recording()
     log = project / 'preparation.log'
     run([commands[0], '-s', '48000', '-m', '2', str(session_dir), name], log)
@@ -217,25 +222,26 @@ def finish(project, name, profile="basic"):
     run([commands[1], str(Path(__file__).with_name('create_tracks.lua')), str(session_dir), name], log)
     root = ET.parse(session).getroot()
     names = {route.get('name') for route in root.findall('./Routes/Route')}
-    if not {'Master', 'Cancion_Original', 'Bajo_Quinto'} <= names:
+    if not {'Master', 'Cancion_Original', 'Bajo_Quinto', 'Microfono'} <= names:
         raise RuntimeError('Sesión incompleta: faltan pistas. Consulta preparation.log.')
     import_backing(session, project / 'backing.wav', log)
-    if profile == 'professional':
-        result = run([commands[1], str(Path(__file__).with_name('professional.lua')), str(session_dir), name], log)
+    if profile in ('professional', 'featured'):
+        result = run([commands[1], str(Path(__file__).with_name('professional.lua')), str(session_dir), name, profile], log)
         if 'STUDIO_PROFESSIONAL_OK' not in result:
             raise RuntimeError('No se pudo verificar la variante profesional; se conserva carpeta parcial.')
-    configure_inputs(session)
+    configure_inputs(session, mic_input)
     (session.parent / 'export').mkdir(exist_ok=True)
     instructions = project / 'LEEME.txt'
     if instructions.exists():
         from datetime import datetime, timezone
         backup = instructions.with_name('LEEME-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.bak')
         shutil.copy2(instructions, backup)
+    backing_db = '−21,32' if profile == 'featured' else '−12,10'
     instructions.write_text(
-        'Sesión Ardour creada en session/: dos pistas y Master, 48 kHz.\n'
+        'Sesión Ardour creada en session/: tres pistas y Master, 48 kHz.\n'
         'Exportaciones: session/export/, carpeta predeterminada de Ardour.\n'
         'Conservar la carpeta completa del proyecto al moverla o respaldarla.\n'
-        'Referencia copiada en Cancion_Original a 5 s, fader −12,10 dB, sin efectos.\n'
+        f'Referencia copiada en Cancion_Original a 5 s, fader {backing_db} dB, sin efectos activos.\n'
         'Entrada y salidas Master guardadas según el backend de la configuración privada.\n'
         'ALSA: seleccionar la misma interfaz de entrada/salida en Ardour; calibrar allí con cable de retorno.\n'
         'La CLI no mide latencia ni traslada compensaciones entre backends.\n'
@@ -243,12 +249,28 @@ def finish(project, name, profile="basic"):
         'Cancion_Original sin entradas físicas. Verificar medidor y salida Master antes de grabar.\n'
         'Bajo_Quinto incluye ACE EQ activo con ajustes iniciales; referencia sin efectos.\n'
         'Ganancia física de entrada manual: comprobar picos de −12 a −6 dBFS. No se verificó hardware ni sincronía.\n', encoding='utf-8')
+    with instructions.open('a', encoding='utf-8') as stream:
+        stream.write('Microfono: mono, sin plugins, MonitorDisk, desarmado, fader inicialmente −∞.\n'
+                         'Armar Bajo_Quinto y Microfono para grabar simultáneamente; comprobar Input 2 físicamente.\n'
+                         'El fader no reduce la captura seca ni el Direct Monitor. Subir gradualmente al mezclar.\n'
+                         'Revisar fase en mono y picos del Master; conservar marcas y posiciones originales.\n')
+    if mic_input is None:
+        with instructions.open('a', encoding='utf-8') as stream:
+            stream.write('Microfono sin entrada asignada: seleccionar Input 2 en Ardour antes de armar.\n')
+        print('Aviso: Microfono sin entrada asignada; selecciona Input 2 en Ardour.')
     if profile == 'professional':
         with instructions.open('a', encoding='utf-8') as stream:
             stream.write('Variante profesional: EQ B, HPF, compresor, EQ complementaria, reverb estéreo y limitador en bypass.\n'
                          'Para comparar B, desactivar EQ A; no sumar ambas. Ajustar threshold con toma real.\n'
                          'Master: ganancia previa dentro del limitador; mantener fader posterior a 0 dB. Medir WAV final.\n')
-    print(f'Sesión Ardour creada: {session}\nReferencia importada en Cancion_Original: 5 s, −12,10 dB, sin efectos.')
+    if profile == 'featured':
+        with instructions.open('a', encoding='utf-8') as stream:
+            stream.write('Perfil featured: acompañamiento −21,32 dB; instrumento y Master 0 dB.\n'
+                         'EQ A y HPF con Enable interno apagado; EQ B y compresor activos; threshold 0 dB, automatización Off.\n'
+                         'Reverb y EQ complementaria en bypass. Limitador true peak activo, entrada +10 dB aproximadamente.\n'
+                         'Para reproducir el margen del WAV B aprobado: exportar float y usar export-wav --gain-db -0.3.\n'
+                         'Estos valores son un punto de partida; medir y ajustar cada canción y toma.\n')
+    print(f'Sesión Ardour creada: {session}\nReferencia importada en Cancion_Original: 5 s, {backing_db} dB, sin efectos activos.')
 
 
 def create(args):
@@ -262,6 +284,8 @@ def create(args):
     missing = [name for name, path in commands.items() if path is None]
     if missing:
         raise RuntimeError('Faltan dependencias: ' + ', '.join(missing))
+    from .routing import load_routing, microphone_port
+    microphone_port(load_routing(), args.mic_input)
     project = Path.cwd() / name
     project.mkdir(exist_ok=False)
     log = project / 'preparation.log'
@@ -293,7 +317,7 @@ def create(args):
     if audio['codec_name'] != 'pcm_f32le' or audio['sample_rate'] != '48000':
         raise RuntimeError('El WAV generado no cumple el formato esperado.')
     (project / 'format.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    finish(project, name, args.profile)
+    finish(project, name, args.profile, args.mic_input)
 
 
 def main(argv=None):
@@ -308,7 +332,8 @@ def main(argv=None):
     complete = sub.add_parser('finish', help='Crear sesión en una carpeta preparada, sin descargar de nuevo.')
     complete.add_argument('project', type=Path)
     for command in (new, complete):
-        command.add_argument('--profile', choices=('basic', 'professional'), default='basic')
+        command.add_argument('--mic-input', metavar='PUERTO', help='Cambiar entrada de Microfono: configuración privada o Input 2 en ALSA por defecto.')
+        command.add_argument('--profile', choices=('basic', 'professional', 'featured'), default='basic')
     cal = sub.add_parser('calibration', help='ALSA: consultar ajustes guardados de Ardour; JACK: verificar perfil privado.')
     cal.add_argument('--apply', action='store_true', help='JACK explícito: reaplicar perfil; ALSA: rechazar sin cambios, calibrar en Ardour.')
     ex = sub.add_parser('export-wav', help='Cuantizar mezcla float/48 kHz a PCM con TPDF, sin sobrescribir.')
@@ -356,7 +381,7 @@ def main(argv=None):
             from .calibration import calibration
             return 0 if calibration(apply=args.apply) else 1
         elif args.command == 'finish':
-            finish(args.project, args.project.resolve().name, args.profile)
+            finish(args.project, args.project.resolve().name, args.profile, args.mic_input)
         else:
             create(args)
     except (OSError, ValueError, RuntimeError, KeyError, ET.ParseError, subprocess.SubprocessError) as error:

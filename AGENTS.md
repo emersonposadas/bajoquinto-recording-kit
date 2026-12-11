@@ -167,3 +167,24 @@ La prioridad es calidad profesional de reels donde el bajo quinto es protagonist
 - Recuperación: básica para nuevas sesiones, extras de variante en bypass; conservar carpetas parciales, fuentes, logs y backups fechados. No invocar scripts Lua directamente en sesiones existentes. No revertir los cambios previos del usuario en README/AGENTS ni eliminar documentación legacy. Consultar procedimiento detallado en README.
 
 Resultado final de esta ejecución: 17 pruebas pasadas en la suite completa, `git diff --check` y compilación Python correctos. Las verificaciones físicas indicadas siguen pendientes.
+
+
+## 13. Perfil de creación `featured` (2026-12-09)
+
+Petición posterior del usuario: incluir el balance B aprobado en la creación de proyectos. Implementado como perfil explícito `new`/`finish --profile featured`; conservar `basic` predeterminado y `professional` sin alterar. Acompañamiento −21,32 dB a 5 s; instrumento y Master 0 dB. EQ A y HPF con Enable interno apagado, EQ B activa, compresor 2:1/25/100/knee4/threshold0/makeup0 activo con automatización Off; reverb y EQ complementaria en bypass. LSP Master activo con entrada aproximadamente +10 dB, salida unidad, modo True Peak/24 bit y threshold −1 dB. No tratar estos niveles como universales: validar cada toma/canción.
+
+La comparación B tenía una atenuación externa adicional de −0,3 dB al exportar; está documentada en README y LEEME del proyecto, no incorporada al Master. Evitar doble aplicación. La plantilla contiene solo ajustes, sin medios personales ni automatización heredada. Distinguir estado del inserto y control interno Enable: los indicadores externos solos no bastan para afirmar procesamiento activo. No escribir sesiones abiertas; comparar su estado guardado después de que el usuario guarde en Ardour. Informes específicos de la sesión abierta permanecen en `private/`.
+
+Regresión posterior a `featured`: 18 pruebas pasadas, incluidas creación real del perfil y exportaciones Ardour de regresión; compilación Python y `git diff --check` correctos. La validación de la sesión activa fue solo lectura del estado que el usuario guardó; las métricas de una toma anterior no se trasladan a la nueva.
+
+## 14. Micrófono opcional (2026-12-11)
+
+`new`/`finish --mic-input PUERTO` añade `Microfono` mono a una sesión nueva, compatible con los tres perfiles. Puerto explícito del backend y distinto del instrumento; no asumir que existe ni que corresponde físicamente a Input 2. Sin plugins, MonitorDisk, fader −∞ inicial y salida al Master; captura seca independiente. Omitir la opción conserva el flujo previo. No modificar sesiones existentes ni configuración privada. El fader no atenúa captura ni Direct Monitor. Para mezcla EMG/micro comprobar fase en mono y headroom; no aplicar offsets ni procesamiento automático. Phantom depende del micrófono y de la interfaz, no aplicar ciegamente la regla de EMG. Flujo manual y recuperación en README. Prueba física y escucha pendientes.
+
+Regresión final de micrófono: 21 pruebas pasadas fuera del aislamiento, con sesiones temporales y audio sintético; compilación Python y `git diff --check` correctos. Los intentos fallidos y su corrección constan en logs privados. No se verificó hardware ni escucha.
+
+## 15. Micrófono siempre creado, armado opcional (2026-12-11)
+
+Esta petición sustituye el carácter opt-in de la sección 14: `new` y `finish` siempre crean tres pistas y Master, para todos los perfiles. `Microfono` empieza desarmado, mono, centrado, seco, MonitorDisk y fader −∞. El usuario activa o no su armado de grabación en Ardour; desarmar no silencia tomas previas. Entrada: override `--mic-input`, luego `microphone_input` privado, luego `system:capture_2` en ALSA por petición del usuario. La señal y correspondencia físicas siguen pendientes de comprobar. JACK sin puerto explícito crea el micro desconectado con aviso; nunca trasladar nombres ALSA. No modificar sesiones existentes ni preferencias. Mantener el resto del perfil elegido.
+
+Regresión del flujo predeterminado: 22 pruebas pasadas con sesiones temporales fuera del aislamiento; compilación Python y `git diff --check` correctos. Documentación y ejemplo de configuración actualizados.

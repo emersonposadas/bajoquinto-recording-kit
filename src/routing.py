@@ -26,3 +26,22 @@ def load_routing():
 def connection_backend(config):
     # Formato observado en una sesión XML 7003 guardada por Ardour 9 con ALSA.
     return 'ALSA;;' + config['device'] if config['backend'] == 'ALSA' else 'JACK'
+
+
+def validate_microphone(config, port):
+    """Puerto explícito: no deducir Input 2 a partir de nombres de otro backend."""
+    if port is None:
+        return
+    if not isinstance(port, str) or not port.strip() or port == config['instrument_input']:
+        raise ValueError('El micrófono requiere un puerto distinto del instrumento.')
+    if config['backend'] == 'ALSA' and not re.fullmatch(r'system:capture_[1-9][0-9]*', port):
+        raise ValueError('Micrófono ALSA: especifica el puerto system:capture_N comprobado en Ardour.')
+
+
+def microphone_port(config, override=None):
+    """ALSA: Input 2 solicitado; JACK requiere un nombre explícito del backend."""
+    port = override if override is not None else config.get('microphone_input')
+    if port is None and config['backend'] == 'ALSA':
+        port = 'system:capture_2'
+    validate_microphone(config, port)
+    return port
