@@ -12,7 +12,7 @@ studio new '/ruta/al/audio.wav' --name 'Prueba local'
 studio finish '/ruta/al/proyecto'
 ```
 
-`new` rechaza destinos existentes y conserva la fuente. Prepara WAV float de 32 bits a 48 kHz y crea una sesión nueva con tres pistas y Master. Importa el acompañamiento a 5 s con el balance `integrated` aprobado, sin efectos en la canción. El instrumento incluye ACE EQ y monitorización de disco; activar Direct Monitor físicamente para escuchar el instrumento al grabar. `finish` completa una carpeta preparada solo si no existe `session/`. No sobrescribir grabaciones originales.
+`new` rechaza destinos existentes y conserva la fuente. Prepara WAV float de 32 bits a 48 kHz y crea una sesión nueva con cuatro pistas y Master. Importa el acompañamiento a 5 s con el balance `integrated` aprobado, sin efectos en la canción. El instrumento incluye ACE EQ y monitorización de disco; activar Direct Monitor físicamente para escuchar el instrumento al grabar. `finish` completa una carpeta preparada solo si no existe `session/`. No sobrescribir grabaciones originales.
 
 Requiere Python 3, FFmpeg/ffprobe, yt-dlp y las utilidades Ardour 9 `ardour9-new_session` y `ardour9-lua`, además de ACE EQ. La importación admite XML 7003. Comprobar compatibilidad en el entorno de destino.
 
@@ -27,11 +27,12 @@ Las descargas deben estar autorizadas. Se usan cookies de Firefox por defecto; o
 | Cancion_Original | −32,37 dB, a 5 s, sin efectos |
 | Bajo_Quinto | 0 dB, EQ A básica activa |
 | Microfono | −3 dB, mono centrado, sin plugins, desarmado, MonitorDisk |
+| Voz | −12 dB provisional, mono centrada, sin plugins, desarmada, MonitorDisk |
 | Master | Fader 0 dB, **Trim +11 dB**, sin limitador ni otros plugins |
 
 No sumar otra vez +11 dB al exportar ni aplicar la atenuación −0,3 dB específica de `featured`. La ganancia del Master no altera los archivos capturados ni Direct Monitor. Mantener el rango explícito y exportar PCM24/48 kHz con TPDF una sola vez. La sonoridad y el techo de la prueba aprobada corresponden a aquella toma: con otra interpretación/canción comprobar picos y el WAV final; este perfil no limita ni normaliza automáticamente.
 
-La plantilla no contiene audio, automatizaciones ni nombres de proyectos personales. Para recuperar los puntos de partida anteriores, seleccionar `--profile basic`, `--profile professional` o `--profile featured`; permanecen sin alterar. Las sesiones ya creadas no se modifican. Para grabar el micro solo hace falta armar su pista; para excluir una toma previa de la mezcla, silenciarla.
+La plantilla no contiene audio, automatizaciones ni nombres de proyectos personales. Para recuperar los puntos de partida anteriores, seleccionar `--profile basic`, `--profile professional` o `--profile featured`; conservan sus balances y también incluyen la nueva pista Voz. Las sesiones ya creadas no se modifican. Para grabar el micro solo hace falta armar su pista; para excluir una toma previa de la mezcla, silenciarla.
 
 Verificación de `integrated`: **23 pruebas pasadas** en la regresión completa, incluida creación real sin `--profile`, ganancias guardadas, micrófono desarmado, ausencia de medios heredados y exportaciones Ardour de regresión. Compilación Python y `git diff --check` correctos. Los ensayos usaron sesiones temporales; no certifican el resultado acústico de una toma nueva.
 
@@ -53,10 +54,10 @@ Las pruebas de integración requieren las dependencias de audio y Ardour. No cer
 
 La plantilla se genera mediante los scripts Lua y el ruteo de la sesión nueva; no copia una sesión grabada. También se aplica con `studio finish`.
 
-- Tres pistas y Master; playlists de instrumento y micrófono vacías, sin tomas anteriores.
+- Cuatro pistas y Master; playlists de instrumento, micrófono y voz vacías, sin tomas anteriores.
 - Acompañamiento a −12,10 dB, sin efectos, situado a 5 s; se conserva el prerrollo de la herramienta.
 - Instrumento mono, centrado, fader 0 dB. ACE EQ activo antes del fader: 70 Hz/−2 dB, 300 Hz/−1,5 dB (ancho 1,2), 1000 Hz/0 dB, 1800 Hz/+1,5 dB (ancho 1,2), 6000 Hz/0 dB, 7500 Hz/−1 dB; ganancia interna −1 dB.
-- Las tres pistas salen exclusivamente al Master; Master estéreo a las dos salidas de la configuración privada, sin salidas adicionales al audio integrado.
+- Las cuatro pistas salen exclusivamente al Master; Master estéreo a las dos salidas de la configuración privada, sin salidas adicionales al audio integrado.
 - Monitorizar disco en el instrumento para escuchar las tomas; escucha de entrada mediante Direct Monitor físico. No cambia preferencias globales ni controles de la interfaz.
 - La ganancia analógica y el volumen de auriculares no forman parte de la plantilla. Comprobar picos de entrada entre −12 y −6 dBFS con los rasgueos más fuertes.
 
@@ -64,9 +65,28 @@ La plantilla básica se conserva como alternativa explícita; `integrated` es el
 
 Verificación de esta implementación: pasaron las pruebas de integración con fuentes sintéticas mono a 44,1 kHz y estéreo a 48 kHz, nombres Unicode, conservación del audio, ausencia de sobrescritura, EQ, monitorización de disco y conexiones exclusivas al Master con salida L/R. No se realizó una nueva prueba física de grabación ni de exportación audiovisual.
 
+## Voz incluida en proyectos nuevos
+
+`studio new` y `studio finish` crean automáticamente una cuarta pista **Voz** en todos los perfiles. Usa exactamente la misma entrada que `Microfono`, incluida la selección por `--mic-input` o configuración privada. En JACK sin entrada configurada, ambas quedan desconectadas con aviso.
+
+La pista vocal es mono, centrada, con playlist propia vacía, salida al Master, MonitorDisk y armado desactivado. Captura seca, sin copiar la EQ del bajo quinto ni añadir compresión o reverb. Su fader comienza a **−12 dB**, como margen provisional de reproducción; no atenúa la grabación ni garantiza un techo de pico. `integrated` conserva su Trim de Master +11 dB; ajustar el balance vocal y medir la mezcla final.
+
+Para grabar una voz sobre el acompañamiento y el bajo quinto ya grabado:
+
+1. Colocar el mismo micrófono para la voz y ajustar su ganancia física cantando el pasaje más fuerte, dejando margen en la entrada. Usar auriculares y Direct Monitor; mantener MonitorDisk para evitar doble monitorización.
+2. Armar solo `Voz`; dejar `Microfono`, `Bajo_Quinto` y acompañamiento desarmados. Las tomas previas siguen reproduciéndose; silenciar las que no deban sonar.
+3. Grabar, desarmar `Voz` y ajustar su fader escuchando la mezcla. Revisar picos de Master y validar el WAV exportado. EQ y dinámica vocal quedan para ajustar según la toma real.
+
+Armar `Microfono` y `Voz` simultáneamente graba dos copias de la misma entrada: un único micrófono no separa voz e instrumento si se interpretan juntos. Para pistas separadas, grabar la voz en otra pasada. No se aplican offsets ni cambios de posición.
+
+Solo afecta a proyectos nuevos; no añade pistas a sesiones existentes. Para prescindir de la voz, dejarla desarmada y silenciarla si contiene tomas. No altera niveles ni plugins de las otras pistas. La comprobación física de señal y la escucha vocal siguen pendientes.
+
+
+Verificación del 13 de diciembre: 23 pruebas de la suite completa pasadas, más una prueba adicional de entrada compartida (configuración, override y JACK desconectado). Incluye creación real en los cuatro perfiles y exportaciones Ardour PCM24/16. El intento inicial dentro del aislamiento falló en cinco pruebas de creación; la repetición fuera de él pasó. Logs privados. Se usó `XDG_CONFIG_HOME` temporal, comprobando creación de configuración aislada y bytes de configuración personal intactos, incluidos recientes. Compilación Python y `git diff --check` correctos. No se verificó señal física ni escucha vocal.
+
 ## Micrófono incluido: grabación opcional en Input 2
 
-`studio new` y `studio finish` crean siempre `Cancion_Original`, `Bajo_Quinto` y `Microfono`, con cualquiera de los perfiles. No hace falta una opción adicional:
+`studio new` y `studio finish` crean siempre `Cancion_Original`, `Bajo_Quinto`, `Microfono` y `Voz`, con cualquiera de los perfiles. No hace falta una opción adicional:
 
 ```bash
 studio new '/ruta/audio propio.wav' --name 'Toma con micro'
