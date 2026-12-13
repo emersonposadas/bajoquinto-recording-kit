@@ -60,7 +60,7 @@ La plantilla se genera mediante los scripts Lua y el ruteo de la sesión nueva; 
 - Monitorizar disco en el instrumento para escuchar las tomas; escucha de entrada mediante Direct Monitor físico. No cambia preferencias globales ni controles de la interfaz.
 - La ganancia analógica y el volumen de auriculares no forman parte de la plantilla. Comprobar picos de entrada entre −12 y −6 dBFS con los rasgueos más fuertes.
 
-La plantilla básica se conserva como alternativa explícita; `integrated` es el predeterminado. La variante `--profile professional` es independiente y solo se aplica al crear sesiones nuevas. Los perfiles de formato están en `presets/`; no se instalan en preferencias globales. La ruta ALSA no ejecuta PipeWire ni aplica compensación adicional. No se modifican sesiones existentes.
+La plantilla básica se conserva como alternativa explícita; `integrated` es el predeterminado. La variante `--profile professional` es independiente y solo se aplica al crear sesiones nuevas. Los perfiles de formato están en `presets/`; la CLI no los instala automáticamente. El formato PCM24 se instaló localmente por petición expresa el 12 de diciembre de 2026; véase «Exportación y validación». La ruta ALSA no ejecuta PipeWire ni aplica compensación adicional. No se modifican sesiones existentes.
 
 Verificación de esta implementación: pasaron las pruebas de integración con fuentes sintéticas mono a 44,1 kHz y estéreo a 48 kHz, nombres Unicode, conservación del audio, ausencia de sobrescritura, EQ, monitorización de disco y conexiones exclusivas al Master con salida L/R. No se realizó una nueva prueba física de grabación ni de exportación audiovisual.
 
@@ -207,7 +207,16 @@ Estos niveles reproducen una combinación elegida por escucha, no garantizan pro
 
 ### Exportación y validación
 
-`presets/BajoQuinto_Reels_Professional.format` y la alternativa `_PCM16.format` usan la estructura de los perfiles de la instalación inspeccionada: WAV, 48 kHz, PCM24/16, TPDF, sin normalización ni trim. **No se instalaron globalmente ni se verificó su selección en la GUI.** Para usarlos allí, con Ardour cerrado y previa copia de seguridad, copiar sin sobrescribir a la carpeta de perfiles de exportación detectada por `diagnose`; alternativamente reproducir esos ajustes en el diálogo de exportación y guardar un formato nuevo. No confundir formato con preset completo: Master L/R y rango explícito se eligen en cada exportación.
+`presets/BajoQuinto_Reels_Professional.format` y la alternativa `_PCM16.format` usan la estructura de los formatos de la instalación inspeccionada: WAV, 48 kHz, PCM24/16, TPDF, sin normalización ni recorte de silencios.
+
+**Actualización del 12 de diciembre de 2026:** se instaló localmente **BajoQuinto_Reels_Professional** (PCM24), con Ardour cerrado, respaldo de los formatos anteriores y comprobación del XML y de los bytes instalados. La alternativa PCM16 permanece en el repositorio. La selección en GUI y la compatibilidad con el teléfono siguen pendientes de comprobación; instalar el formato no certifica una exportación final.
+
+1. En **Exportar → Formato**, seleccionar **BajoQuinto_Reels_Professional** en el selector inferior, no en «Preajuste» superior.
+2. En **Canales**, elegir **Master L/R** estéreo. En **Intervalos de tiempo**, definir el rango con prerrollo, marcas y cola que corresponda.
+3. Exportar a un archivo nuevo: WAV PCM24, 48 kHz, dither triangular, sin normalización ni recorte automático. Conservar la ganancia de la sesión ajustada; no añadir otra vez +11 dB ni la atenuación histórica de `featured`.
+4. Medir el WAV final con `studio validate` y comprobar reproducción y sincronía en el destino. No volver a cuantizar con `export-wav` un WAV PCM24 que ya recibió dither.
+
+El archivo `.format` guarda el formato, no el balance de mezcla, la selección de playlists, los canales ni el rango. Tampoco impone un techo de pico: la normalización y el limitador de exportación están desactivados. En otra instalación, detectar la carpeta real de formatos y copiar sin sobrescribir únicamente con Ardour cerrado y respaldo previo. Recuperación: retirar solo el archivo añadido, con Ardour cerrado; conservar los formatos originales.
 
 La ruta CLI verificada para cuantización con TPDF parte de una mezcla Master estéreo exportada por Ardour a WAV float/48 kHz, sin dither. No pasarle un archivo entero ya cuantizado:
 
@@ -244,3 +253,13 @@ Cobertura: rutas ALSA sin comandos PipeWire (incluidos errores/backend desconoci
 Pendiente con usuario: abrir la variante en GUI, comprobar conexión y señal físicas, ganancia EMG y Direct Monitor; toma de 10–15 min con XRUNs observados, ausencia de clipping y doble monitorización; comprobar compensación de plugins y transitorios; comparación A/B a igual volumen, bordones, rasgueo y aspereza, escucha mono/auriculares/teléfono; importar PCM24 (o PCM16) en Edits y comprobar marcas iniciales/finales. No se declara calibrado, sincronizado ni de grado profesional un resultado sin estas pruebas.
 
 Recuperación: seguir usando `--profile basic` para proyectos nuevos. En la variante, dejar extras en bypass y EQ A activa restaura el punto de partida de mezcla. No ejecutar los Lua directamente sobre sesiones existentes. `finish` rechaza `session/` existente: ante fallo conservar carpeta parcial y logs, crear otro destino o mover manualmente la carpeta parcial a un respaldo tras cerrar Ardour; nunca borrarla si contiene tomas. Las modificaciones XML de sesiones nuevas tienen respaldos fechados. Los perfiles no alteraron preferencias globales; si se instalan manualmente, retirar solo los archivos añadidos con Ardour cerrado. Las exportaciones son archivos nuevos; conservar fuentes y WAV float. No hay `setup`, `backup` ni `restore` implementados y no se ofrece reversión automática de cambios manuales.
+
+## Conservación de sesiones y proyectos recientes
+
+La plantilla `integrated` es un punto de partida para **sesiones nuevas**. Una sesión mezclada puede tener niveles distintos tras analizar su propia toma; conservarlos, sin reaplicar la plantilla. Los ajustes y mediciones de sesiones personales se documentan en `private/CONTEXTO_ACTUAL.md`, excluido de Git. Consultar ese contexto antes de intervenir; no trasladar sus valores a todas las canciones.
+
+Para varias tomas simultáneas, conservar la pareja de playlists de pastilla y micrófono de la misma interpretación. Al elegir una toma final, comprobar ambas selecciones; preservar las alternativas, posiciones y marcas. La presencia de ACE EQ o compresor no implica que procesen: comprobar bypass del inserto, Enable interno y automatización. No activar efectos solo porque estén disponibles ni compensar latencia acústica automáticamente.
+
+Por petición del usuario, las sesiones de ensayo no deben quedar visibles en proyectos recientes. El 12 de diciembre de 2026 se retiraron únicamente las entradas identificadas como pruebas, con Ardour cerrado, respaldo y escritura atómica; no se borraron medios ni sesiones. Para futuros ensayos, usar configuración aislada si el mecanismo está comprobado; en caso contrario, registrar las entradas añadidas y retirar solo esas entradas al terminar, con Ardour cerrado. No vaciar la lista completa ni restaurar una lista antigua que borre proyectos recientes legítimos. Esta limpieza no está automatizada en la CLI ni en los tests.
+
+Actualización documental del 12 de diciembre de 2026: no cambia código, plantillas, sesiones ni calibración. La última regresión completa sigue siendo la de 23 pruebas indicada arriba; no representa nuevas pruebas físicas ni una validación de la exportación del usuario.
