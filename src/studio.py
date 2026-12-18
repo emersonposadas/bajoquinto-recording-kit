@@ -133,7 +133,7 @@ def configure_inputs(session, mic_input=None):
     config = load_routing()
     from .routing import microphone_port
     mic_input = microphone_port(config, mic_input)
-    track_names = ('Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz')
+    track_names = ('Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz', 'Voz_Segunda')
     backend_key = connection_backend(config)
     tree = ET.parse(session)
     root = tree.getroot()
@@ -142,15 +142,15 @@ def configure_inputs(session, mic_input=None):
         if io is None:
             raise RuntimeError(f'No se encontró la entrada de {name}.')
         ports = io.findall('Port')
-        if name in ('Bajo_Quinto', 'Microfono', 'Voz') and len(ports) != 1:
+        if name in ('Bajo_Quinto', 'Microfono', 'Voz', 'Voz_Segunda') and len(ports) != 1:
             raise RuntimeError('La pista de captura debe tener una entrada mono.')
         for port in ports:
             for connection in list(port):
                 if connection.tag in ('Connection', 'ExtConnection'):
                     port.remove(connection)
-            if name == 'Bajo_Quinto' or (name in ('Microfono', 'Voz') and mic_input is not None):
+            if name == 'Bajo_Quinto' or (name in ('Microfono', 'Voz', 'Voz_Segunda') and mic_input is not None):
                 ET.SubElement(port, 'ExtConnection', {
-                    'for': backend_key, 'other': mic_input if name in ('Microfono', 'Voz') else config['instrument_input']})
+                    'for': backend_key, 'other': mic_input if name in ('Microfono', 'Voz', 'Voz_Segunda') else config['instrument_input']})
     # Reconstruir únicamente las conexiones de la sesión nueva.
     master = root.find("./Routes/Route[@name='Master']")
     master_inputs = master.findall("./IO[@direction='Input']/Port")
@@ -219,10 +219,11 @@ def finish(project, name, profile="integrated", mic_input=None):
     session = session_dir / (name + '.ardour')
     if not session.is_file():
         raise RuntimeError('Ardour no creó la sesión, aunque pueda devolver código 0. Consulta preparation.log; el audio se conserva.')
-    run([commands[1], str(Path(__file__).with_name('create_tracks.lua')), str(session_dir), name], log)
+    run([commands[1], str(Path(__file__).with_name('create_tracks.lua')), str(session_dir), name,
+         str(Path(__file__).with_name('vocal_eq.lua'))], log)
     root = ET.parse(session).getroot()
     names = {route.get('name') for route in root.findall('./Routes/Route')}
-    if not {'Master', 'Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz'} <= names:
+    if not {'Master', 'Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz', 'Voz_Segunda'} <= names:
         raise RuntimeError('Sesión incompleta: faltan pistas. Consulta preparation.log.')
     import_backing(session, project / 'backing.wav', log)
     if profile in ('professional', 'featured'):
@@ -242,7 +243,7 @@ def finish(project, name, profile="integrated", mic_input=None):
         shutil.copy2(instructions, backup)
     backing_db = '−32,37' if profile == 'integrated' else ('−21,32' if profile == 'featured' else '−12,10')
     instructions.write_text(
-        'Sesión Ardour creada en session/: cuatro pistas y Master, 48 kHz.\n'
+        'Sesión Ardour creada en session/: cinco pistas y Master, 48 kHz.\n'
         'Exportaciones: session/export/, carpeta predeterminada de Ardour.\n'
         'Conservar la carpeta completa del proyecto al moverla o respaldarla.\n'
         f'Referencia copiada en Cancion_Original a 5 s, fader {backing_db} dB, sin efectos activos.\n'
@@ -259,15 +260,22 @@ def finish(project, name, profile="integrated", mic_input=None):
                          'El fader no reduce la captura seca ni el Direct Monitor. Subir gradualmente al mezclar.\n'
                          'Revisar fase en mono y picos del Master; conservar marcas y posiciones originales.\n')
     with instructions.open('a', encoding='utf-8') as stream:
-        stream.write('Voz: mono centrada, misma entrada que Microfono, sin plugins, captura seca, MonitorDisk, desarmada, fader −12 dB.\n'
-                     'Para una toma vocal, armar Voz y desarmar Microfono y Bajo_Quinto; escuchar acompañamiento y tomas previas por auriculares.\n'
-                     'Voz y Microfono reciben la misma señal: armar ambas duplica la captura, no separa voz e instrumento.\n'
+        stream.write('Voz (principal) y Voz_Segunda: cada una mono centrada, misma entrada que Microfono, ACE EQ vocal suave, captura seca, MonitorDisk, desarmada, fader −12 dB.\n'
+                     'EQ principal: 500 Hz −1,5 dB y 2500 Hz +1 dB; segunda: 350 Hz −1,5 dB, 600 Hz −1 dB y 2500 Hz +0,5 dB.\n'
+                     'EQ antes del fader, ganancia interna 0 dB; sin compresión, reverb ni filtro de graves añadido.\n'
+                     'Punto de partida por análisis: comparar con bypass a igual volumen y ajustar según escucha; no es una EQ universal.\n'
+                     'Para cada pasada vocal, armar solo Voz o Voz_Segunda y desarmar las demás; escuchar acompañamiento y tomas previas por auriculares.\n'
+                     'Las dos voces y Microfono reciben la misma señal: armarlas juntas duplica la captura, no separa voz e instrumento.\n'
                      'Ajustar ganancia física cantando el pasaje más fuerte; escuchar por Direct Monitor sin duplicación.\n'
+                     'Exportar Master: silenciar las pistas no deseadas; desarmarlas no silencia tomas previas.\n'
+                     'Quinto+pista: silenciar ambas voces. Quinto+voz: silenciar canción y segunda voz.\n'
+                     'Quinto+dos voces: silenciar canción. Quinto+pista+dos voces: incluir las cinco pistas.\n'
+                     'Microfono aporta la toma acústica del quinto solo si corresponde; revisar cada mezcla y conservar rango/marcas.\n'
                      'El fader vocal es provisional; revisar picos del Master (integrated conserva Trim +11 dB) y validar la mezcla.\n')
     if mic_input is None:
         with instructions.open('a', encoding='utf-8') as stream:
-            stream.write('Microfono y Voz sin entrada asignada: seleccionar Input 2 en Ardour antes de armar.\n')
-        print('Aviso: Microfono y Voz sin entrada asignada; selecciona Input 2 en Ardour.')
+            stream.write('Microfono, Voz y Voz_Segunda sin entrada asignada: seleccionar Input 2 en Ardour antes de armar.\n')
+        print('Aviso: Microfono, Voz y Voz_Segunda sin entrada asignada; selecciona Input 2 en Ardour.')
     if profile == 'integrated':
         with instructions.open('a', encoding='utf-8') as stream:
             stream.write('Balance integrado aprobado: pastilla 0 dB con EQ A, micro −3 dB, Master fader 0 dB y Trim +11 dB.\n'
@@ -347,7 +355,7 @@ def main(argv=None):
     complete = sub.add_parser('finish', help='Crear sesión en una carpeta preparada, sin descargar de nuevo.')
     complete.add_argument('project', type=Path)
     for command in (new, complete):
-        command.add_argument('--mic-input', metavar='PUERTO', help='Cambiar entrada compartida de Microfono y Voz: configuración privada o Input 2 en ALSA por defecto.')
+        command.add_argument('--mic-input', metavar='PUERTO', help='Cambiar entrada compartida de Microfono, Voz y Voz_Segunda: configuración privada o Input 2 en ALSA por defecto.')
         command.add_argument('--profile', choices=('basic', 'professional', 'featured', 'integrated'), default='integrated', help='Balance inicial (predeterminado: integrated, aprobado con micrófono).')
     cal = sub.add_parser('calibration', help='ALSA: consultar ajustes guardados de Ardour; JACK: verificar perfil privado.')
     cal.add_argument('--apply', action='store_true', help='JACK explícito: reaplicar perfil; ALSA: rechazar sin cambios, calibrar en Ardour.')

@@ -7,6 +7,8 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
+from vocal_checks import assert_vocal_eq
+
 CLI = Path(__file__).resolve().parents[1] / 'studio'
 
 class IntegratedTests(unittest.TestCase):
@@ -30,14 +32,23 @@ class IntegratedTests(unittest.TestCase):
             self.assertAlmostEqual(20*math.log10(gain('Voz')),-12,places=5)
             self.assertEqual(routes['Voz'].find(".//Controllable[@name='rec-enable']").get('value'),'0')
             self.assertEqual(routes['Voz'].find("IO[@direction='Input']/Port/ExtConnection").get('other'),'test:mic')
-            self.assertFalse(routes['Voz'].findall("Processor[@type='lv2']"))
+            assert_vocal_eq(self, routes['Voz'], False)
+            self.assertEqual(len(routes), 6)
+            self.assertAlmostEqual(20*math.log10(gain('Voz_Segunda')),-12,places=5)
+            second = routes['Voz_Segunda']
+            self.assertEqual(second.find(".//Controllable[@name='rec-enable']").get('value'),'0')
+            self.assertEqual(second.find("Controllable[@name='monitor']").get('value'),'2')
+            self.assertEqual(second.find(".//Controllable[@name='pan-azimuth']").get('value'),'0.5')
+            self.assertEqual(second.find("IO[@direction='Input']/Port/ExtConnection").get('other'),'test:mic')
+            assert_vocal_eq(self, second, True)
+            self.assertNotEqual(second.get('audio-playlist'), routes['Voz'].get('audio-playlist'))
             self.assertEqual(gain('Master'),1)
             self.assertEqual(gain('Bajo_Quinto'),1)
             self.assertFalse(routes['Master'].findall("Processor[@type='lv2']"))
             self.assertFalse(routes['Microfono'].findall("Processor[@type='lv2']"))
             self.assertEqual(routes['Microfono'].find(".//Controllable[@name='rec-enable']").get('value'),'0')
             self.assertEqual(len(routes['Bajo_Quinto'].findall("Processor[@type='lv2']")),1)
-            for name in ('Bajo_Quinto','Microfono','Voz'):
+            for name in ('Bajo_Quinto','Microfono','Voz','Voz_Segunda'):
                 self.assertFalse(tree.findall(f"./Playlists/Playlist[@id='{routes[name].get('audio-playlist')}']/Region"))
             region = tree.find(f"./Playlists/Playlist[@id='{routes['Cancion_Original'].get('audio-playlist')}']/Region")
             self.assertTrue(region.get('length').endswith('@a1411200000'))

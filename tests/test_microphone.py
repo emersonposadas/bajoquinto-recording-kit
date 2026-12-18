@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from unittest.mock import patch
 from src.studio import main, configure_inputs
 from src.routing import validate_microphone, microphone_port
+from vocal_checks import assert_vocal_eq
 
 CLI = Path(__file__).resolve().parents[1] / 'studio'
 
@@ -51,11 +52,11 @@ class MicrophoneTests(unittest.TestCase):
             for config, override, expected in cases:
                 root = ET.Element('Session')
                 routes = ET.SubElement(root, 'Routes')
-                for name in ('Master', 'Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz'):
+                for name in ('Master', 'Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz', 'Voz_Segunda'):
                     route = ET.SubElement(routes, 'Route', name=name)
                     for direction in ('Input', 'Output'):
                         io = ET.SubElement(route, 'IO', direction=direction)
-                        count = 1 if direction == 'Input' and name in ('Bajo_Quinto', 'Microfono', 'Voz') else 2
+                        count = 1 if direction == 'Input' and name in ('Bajo_Quinto', 'Microfono', 'Voz', 'Voz_Segunda') else 2
                         for index in range(count):
                             port = ET.SubElement(io, 'Port', name=f'{name}/{direction} {index}')
                             ET.SubElement(port, 'Connection', other='old:connection')
@@ -64,7 +65,7 @@ class MicrophoneTests(unittest.TestCase):
                 with patch('src.routing.load_routing', return_value=config):
                     configure_inputs(session, override)
                 tree = ET.parse(session)
-                for name in ('Voz', 'Microfono'):
+                for name in ('Voz', 'Voz_Segunda', 'Microfono'):
                     ports = tree.findall(f"./Routes/Route[@name='{name}']/IO[@direction='Input']/Port")
                     self.assertEqual(len(ports), 1)
                     self.assertEqual([c.get('other') for c in ports[0]], [] if expected is None else [expected])
@@ -86,7 +87,7 @@ class MicrophoneTests(unittest.TestCase):
                 self.assertEqual(result.returncode,0,result.stderr)
                 path = project/'session'/f'{profile}.ardour'
                 tree = ET.parse(path)
-                self.assertEqual(len(tree.findall('./Routes/Route')),5)
+                self.assertEqual(len(tree.findall('./Routes/Route')),6)
                 mic = tree.find("./Routes/Route[@name='Microfono']")
                 self.assertFalse(mic.findall("Processor[@type='lv2']"))
                 self.assertEqual(mic.find(".//Controllable[@name='rec-enable']").get('value'), '0')
@@ -100,18 +101,21 @@ class MicrophoneTests(unittest.TestCase):
                 self.assertEqual([p.find('Connection').get('other') for p in mic.findall("IO[@direction='Output']/Port")], ['Master/audio_in 1','Master/audio_in 2'])
                 playlist = tree.find(f"./Playlists/Playlist[@id='{mic.get('audio-playlist')}']")
                 self.assertFalse(playlist.findall('Region'))
-                voice = tree.find("./Routes/Route[@name='Voz']")
-                self.assertFalse(voice.findall("Processor[@type='lv2']"))
-                self.assertEqual(voice.find(".//Controllable[@name='rec-enable']").get('value'), '0')
-                self.assertEqual(voice.find(".//Controllable[@name='pan-azimuth']").get('value'), '0.5')
-                self.assertAlmostEqual(20 * math.log10(float(voice.find("Processor[@type='amp']/Controllable").get('value'))), -12, places=5)
-                self.assertEqual(voice.find("Controllable[@name='monitor']").get('value'), '2')
-                self.assertEqual(len(voice.findall("IO[@direction='Input']/Port")), 1)
-                self.assertEqual(voice.find("IO[@direction='Input']/Port/ExtConnection").attrib,
-                                 inputs[0].find('ExtConnection').attrib)
-                self.assertEqual([p.find('Connection').get('other') for p in voice.findall("IO[@direction='Output']/Port")], ['Master/audio_in 1', 'Master/audio_in 2'])
-                self.assertNotEqual(voice.get('audio-playlist'), mic.get('audio-playlist'))
-                self.assertFalse(tree.findall(f"./Playlists/Playlist[@id='{voice.get('audio-playlist')}']/Region"))
+                for voice_name in ('Voz', 'Voz_Segunda'):
+                    voice = tree.find(f"./Routes/Route[@name='{voice_name}']")
+                    assert_vocal_eq(self, voice, voice_name == 'Voz_Segunda')
+                    self.assertEqual(voice.find(".//Controllable[@name='rec-enable']").get('value'), '0')
+                    self.assertEqual(voice.find(".//Controllable[@name='pan-azimuth']").get('value'), '0.5')
+                    self.assertAlmostEqual(20 * math.log10(float(voice.find("Processor[@type='amp']/Controllable").get('value'))), -12, places=5)
+                    self.assertEqual(voice.find("Controllable[@name='monitor']").get('value'), '2')
+                    self.assertEqual(len(voice.findall("IO[@direction='Input']/Port")), 1)
+                    self.assertEqual(voice.find("IO[@direction='Input']/Port/ExtConnection").attrib,
+                                     inputs[0].find('ExtConnection').attrib)
+                    self.assertEqual([p.find('Connection').get('other') for p in voice.findall("IO[@direction='Output']/Port")], ['Master/audio_in 1', 'Master/audio_in 2'])
+                    self.assertNotEqual(voice.get('audio-playlist'), mic.get('audio-playlist'))
+                    self.assertFalse(tree.findall(f"./Playlists/Playlist[@id='{voice.get('audio-playlist')}']/Region"))
+                self.assertNotEqual(tree.find("./Routes/Route[@name='Voz']").get('audio-playlist'),
+                                    tree.find("./Routes/Route[@name='Voz_Segunda']").get('audio-playlist'))
                 before = path.read_bytes()
                 self.assertNotEqual(subprocess.run(cmd,env=env,capture_output=True).returncode,0)
                 self.assertEqual(path.read_bytes(),before)

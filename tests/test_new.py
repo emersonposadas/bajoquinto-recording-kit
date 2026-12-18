@@ -57,7 +57,7 @@ class NewTests(unittest.TestCase):
                 self.assertEqual(connections[0].get('other'),
                                  input_port)
                 self.assertEqual(connections[0].get('for'), backend_key)
-                self.assertEqual(len(session.findall('./Routes/Route')), 5)
+                self.assertEqual(len(session.findall('./Routes/Route')), 6)
                 mic = session.find("./Routes/Route[@name='Microfono']")
                 self.assertIsNotNone(mic)
                 mic_connections = mic.findall("./IO[@direction='Input']/Port/ExtConnection")
@@ -74,7 +74,7 @@ class NewTests(unittest.TestCase):
                     self.assertEqual(session.find('EngineHints').get('backend'), 'ALSA')
                     self.assertEqual(session.find('EngineState/PortEngine').get('input-device'), 'USB test')
                     self.assertTrue(all(c.get('for') == backend_key for c in session.findall('./Click/IO/Port/ExtConnection')))
-                for track_name in ('Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz'):
+                for track_name in ('Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz', 'Voz_Segunda'):
                     ports = session.findall(f"./Routes/Route[@name='{track_name}']/IO[@direction='Output']/Port")
                     self.assertEqual([[c.get('other') for c in port] for port in ports],
                                      [['Master/audio_in 1'], ['Master/audio_in 2']])
