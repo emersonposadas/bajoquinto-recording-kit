@@ -234,6 +234,13 @@ def finish(project, name, profile="integrated", mic_input=None):
         result = run([commands[1], str(Path(__file__).with_name('integrated.lua')), str(session_dir), name], log)
         if 'STUDIO_INTEGRATED_OK' not in result:
             raise RuntimeError('No se pudo verificar el balance integrado; se conserva carpeta parcial.')
+    result = run([commands[1], str(Path(__file__).with_name('mixer_scenes.lua')),
+                  str(session_dir), name, 'current'], log)
+    if 'STUDIO_SCENES_OK' not in result:
+        raise RuntimeError('No se pudieron verificar las escenas; se conserva carpeta parcial.')
+    scenes = ET.parse(session).findall('./MixerScenes/MixerScene')
+    if {s.get('index'): s.get('name') for s in scenes} != {'0': 'GRABAR', '1': 'EXPORTAR REEL'}:
+        raise RuntimeError('Escenas de mezclador incompletas; se conserva carpeta parcial.')
     configure_inputs(session, mic_input)
     (session.parent / 'export').mkdir(exist_ok=True)
     instructions = project / 'LEEME.txt'
@@ -245,6 +252,10 @@ def finish(project, name, profile="integrated", mic_input=None):
     instructions.write_text(
         'Sesión Ardour creada en session/: cinco pistas y Master, 48 kHz.\n'
         'Exportaciones: session/export/, carpeta predeterminada de Ardour.\n'
+        'Escenas del Mezclador: 1 GRABAR, 2 EXPORTAR REEL (clic en el número).\n'
+        'GRABAR conserva el estado inicial del perfil: ajustar escucha y guardar de nuevo esa escena.\n'
+        'EXPORTAR REEL recupera el balance del perfil, sin solos, desarmado y MonitorDisk; voces silenciadas.\n'
+        'Las escenas no cambian bypass, playlists, rango ni formato. Revisar automatización y picos.\n'
         'Conservar la carpeta completa del proyecto al moverla o respaldarla.\n'
         f'Referencia copiada en Cancion_Original a 5 s, fader {backing_db} dB, sin efectos activos.\n'
         'Entrada y salidas Master guardadas según el backend de la configuración privada.\n'

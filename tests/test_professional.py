@@ -1,3 +1,4 @@
+from scene_checks import assert_mixer_scenes
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,7 @@ class ProfessionalTests(unittest.TestCase):
             self.assertEqual(p.returncode,0,p.stderr + (root/'Prueba/preparation.log').read_text()[-3000:])
             session=root/'Prueba/session'
             tree=ET.parse(session/'Prueba.ardour')
+            assert_mixer_scenes(self, tree)
             def plugins(name):return tree.findall(f"./Routes/Route[@name='{name}']/Processor[@type='lv2']")
             instrument=plugins('Bajo_Quinto')
             self.assertEqual(len(instrument),5)

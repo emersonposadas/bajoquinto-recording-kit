@@ -1,3 +1,4 @@
+from scene_checks import assert_mixer_scenes
 import os
 import json
 import math
@@ -45,6 +46,7 @@ class NewTests(unittest.TestCase):
                 self.assertFalse((session_dir/'export').is_symlink())
                 self.assertFalse((session_dir/'exports').exists())
                 session = ET.parse(root/name/'session'/(name + '.ardour')).getroot()
+                assert_mixer_scenes(self, session)
                 route = session.find("./Routes/Route[@name='Cancion_Original']")
                 playlist = session.find("./Playlists/Playlist[@id='" + route.get('audio-playlist') + "']")
                 self.assertFalse(route.findall("./IO[@direction='Input']/Port/ExtConnection"))

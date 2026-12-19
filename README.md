@@ -37,6 +37,27 @@ La plantilla no contiene audio, automatizaciones ni nombres de proyectos persona
 
 Verificación de `integrated`: **23 pruebas pasadas** en la regresión completa, incluida creación real sin `--profile`, ganancias guardadas, micrófono desarmado, ausencia de medios heredados y exportaciones Ardour de regresión. Compilación Python y `git diff --check` correctos. Los ensayos usaron sesiones temporales; no certifican el resultado acústico de una toma nueva.
 
+## Escenas para grabar y exportar
+
+`studio new` y `studio finish` crean dos escenas nativas en el Mezclador de Ardour:
+
+| Escena | Qué recupera |
+|---|---|
+| 1 — GRABAR | Estado inicial del perfil elegido, incluidos faders y Trim. No arma pistas automáticamente. |
+| 2 — EXPORTAR REEL | Balance del mismo perfil, acompañamiento + bajo quinto + micro al Master; las voces silenciadas, sin solos, pistas desarmadas y MonitorDisk. |
+
+Con el transporte detenido, pulsar el **número** de la escena. Para personalizar la escucha, recuperar GRABAR, ajustar niveles y usar clic derecho sobre su número → **Store / Guardar**; guardar también la sesión. Al terminar la toma, pulsar EXPORTAR REEL. Los niveles se sustituyen, no se suman: en `integrated` se recupera Trim +11 dB una sola vez. Los otros perfiles conservan sus propios niveles; en basic/professional/featured el micro sigue inicialmente a −∞. Ajustar su aporte y guardar EXPORTAR REEL si se quiere incluirlo audible.
+
+Las escenas no son presets de formato ni exportan automáticamente. Seleccionar **BajoQuinto_Reels_Professional**, **Master L/R**, rango con marcas y cola, y nombre nuevo; validar el WAV. Para incluir voces, quitar sus silencios, equilibrar y guardar otra escena. Comprobar que micro y pastilla contienen la misma interpretación.
+
+Las [escenas de Ardour](https://manual.ardour.org/mixing/mixer-scenes/) guardan también controles de plugins, panorama, mute/solo, armado y monitorización. No guardan cadenas ni bypass de insertos, playlists, rango o formato. Recuperar una escena puede rearmar pistas si se guardaron armadas; hacerlo con transporte detenido. La automatización puede impedir o reemplazar niveles recuperados: comprobarla antes de exportar. No cambian la ganancia física ni Direct Monitor.
+
+La creación deja activo el estado inicial: no cambia la mezcla al añadir las escenas. Se usa `src/mixer_scenes.lua` con la API oficial; rechaza escenas 1/2 ocupadas y automatización activa en los controles que necesita cambiar, conserva la carpeta parcial ante fallo y valida el resultado guardado. No ejecutar ese Lua sobre sesiones personales: `new`/`finish` siguen rechazando destinos existentes. Las incorporaciones a sesiones existentes requieren copia independiente, comprobación de IDs, respaldo y Ardour cerrado. Datos particulares fuera de Git.
+
+Recuperación: pulsar GRABAR; para quitar las escenas, clic derecho → Clear / Limpiar en cada número, sin borrar medios. Eliminar una escena no restaura sus controles. Ante una modificación externa de una sesión existente, restaurar únicamente el respaldo identificado, con Ardour cerrado y conservando antes el estado más reciente.
+
+Verificación del 19 de diciembre: **24 pruebas pasadas**. Incluye escenas persistidas en los cuatro perfiles, recuperación real de niveles/Trim/silencios mediante Lua y rechazo de sobrescritura, además de las exportaciones Ardour de regresión. Compilación Python y `git diff --check` correctos. Ensayos con configuración temporal; configuración personal y recientes idénticos al terminar. La primera prueba sintética falló dentro del aislamiento y se repitió correctamente fuera de él; logs privados. Recuperación y render de una copia autorizada comprobados; GUI, escucha y teléfono pendientes. El nivel adecuado de cada nueva toma sigue requiriendo medición.
+
 ## Configuración privada
 
 Copiar `config/routing.example.json` a `config/routing.json` y escribir el nombre real del puerto de instrumento del backend realmente utilizado (ALSA directo actualmente) y las dos salidas físicas L/R en `master_outputs`. Este archivo se excluye de Git. También se puede seleccionar un archivo privado con `STUDIO_ROUTING_CONFIG`. Confirmar señal y salidas en Ardour antes de grabar; guardar un nombre de puerto no verifica hardware ni latencia.

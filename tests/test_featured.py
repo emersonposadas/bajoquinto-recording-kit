@@ -1,3 +1,4 @@
+from scene_checks import assert_mixer_scenes
 """El perfil aprobado conserva bypass interno y no hereda automatización/tomas."""
 import json
 import math
@@ -23,6 +24,7 @@ class FeaturedTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stderr)
             session = ET.parse(root/'Nuevo/session/Nuevo.ardour')
             routes = {r.get('name'):r for r in session.findall('./Routes/Route')}
+            assert_mixer_scenes(self, session)
             song,inst,master = [routes[n] for n in ('Cancion_Original','Bajo_Quinto','Master')]
             def gain(route):return float(route.find("./Processor[@type='amp']/Controllable").get('value'))
             self.assertAlmostEqual(20*math.log10(gain(song)),-21.31886056,places=4)

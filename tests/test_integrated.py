@@ -1,3 +1,4 @@
+from scene_checks import assert_mixer_scenes
 import json
 import math
 import os
@@ -24,6 +25,7 @@ class IntegratedTests(unittest.TestCase):
             self.assertEqual(p.returncode,0,p.stderr)
             tree = ET.parse(root/'Nuevo/session/Nuevo.ardour')
             routes = {r.get('name'):r for r in tree.findall('./Routes/Route')}
+            assert_mixer_scenes(self, tree)
             def gain(name, kind='amp'):
                 return float(routes[name].find(f"Processor[@type='{kind}']/Controllable").get('value'))
             self.assertAlmostEqual(gain('Cancion_Original'),0.024083376568385072,places=7)
@@ -53,3 +55,43 @@ class IntegratedTests(unittest.TestCase):
             region = tree.find(f"./Playlists/Playlist[@id='{routes['Cancion_Original'].get('audio-playlist')}']/Region")
             self.assertTrue(region.get('length').endswith('@a1411200000'))
             self.assertIn('No volver a sumar +11 dB', (root/'Nuevo/LEEME.txt').read_text())
+            # Recargar realmente las escenas: incluye Trim, silencios y retorno.
+            check = root/'comprobar escenas.lua'
+            check.write_text('''
+local s = load_session(arg[1], arg[2]); assert(s)
+local disp = PBD.GroupControlDisposition.NoGroup
+local song = s:route_by_name('Cancion_Original'):gain_control()
+local trim = s:route_by_name('Master'):trim_control()
+song:set_value(0.5, disp); trim:set_value(1, disp)
+ARDOUR.LuaAPI.usleep(200000)
+s:store_nth_mixer_scene(0)
+s:nth_mixer_scene(0, false):set_name('GRABAR')
+s:apply_nth_mixer_scene(1)
+ARDOUR.LuaAPI.usleep(200000)
+assert(math.abs(song:get_value()-0.024083376568385072)<0.00001)
+assert(math.abs(trim:get_value()-10^(11/20))<0.00001)
+assert(s:route_by_name('Voz'):mute_control():get_value()==1)
+assert(s:route_by_name('Voz_Segunda'):mute_control():get_value()==1)
+s:apply_nth_mixer_scene(0)
+ARDOUR.LuaAPI.usleep(200000)
+assert(math.abs(song:get_value()-0.5)<0.00001)
+assert(math.abs(trim:get_value()-1)<0.00001)
+assert(s:route_by_name('Voz'):mute_control():get_value()==0)
+print('RECALL_OK')
+close_session(); quit()
+''')
+            session_dir = root/'Nuevo/session'
+            session_file = session_dir/'Nuevo.ardour'
+            original = session_file.read_bytes()
+            result = subprocess.run(['ardour9-lua', str(check), str(session_dir), 'Nuevo'],
+                                    env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('RECALL_OK', result.stdout)
+            self.assertEqual(session_file.read_bytes(), original)
+            # Segunda ejecución rechazada, sin pisar escenas ni el archivo.
+            result = subprocess.run(['ardour9-lua', str(CLI.parent/'src/mixer_scenes.lua'),
+                                     str(session_dir), 'Nuevo', 'current'],
+                                    env=env, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn('STUDIO_SCENES_OK', result.stdout)
+            self.assertEqual(session_file.read_bytes(), original)
