@@ -36,6 +36,18 @@ for _, name in ipairs({'Voz', 'Voz_Segunda'}) do
     assert(voice:monitoring_control():get_value() == ARDOUR.MonitorChoice.MonitorDisk, 'Monitorización de voz incorrecta')
     assert(math.abs(voice:gain_control():get_value() - 10^(-12/20)) < 0.00001, 'Fader de voz incorrecto')
 end
+-- Paleta fija RGBA mediante PresentationInfo (API oficial de Ardour).
+local colors = {
+    Cancion_Original = 0x6299cfff,
+    Bajo_Quinto = 0xe3ad62ff,
+    Microfono = 0x65b8a6ff,
+    Voz = 0xa58bd4ff,
+    Voz_Segunda = 0xc49acaff,
+    Master = 0x899aaeff,
+}
+for name, color in pairs(colors) do
+    s:route_by_name(name):presentation_info_ptr():set_color(color)
+end
 s:save_state('')
 close_session()
 quit()

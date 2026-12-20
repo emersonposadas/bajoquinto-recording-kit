@@ -94,6 +94,22 @@ def import_backing(session, backing, log):
     media = directories[0] / 'studio_backing.wav'
     if media.exists():
         raise RuntimeError('Ya existe el medio de referencia; no se sobrescribe.')
+    # La altura pertenece al Editor, ausente de ardour9-lua headless.
+    # Estructura GUI contrastada con una sesión guardada por Ardour 9.
+    # Solo metadatos visuales de las rutas recién creadas; nunca copiar UI personal.
+    gui = root
+    for tag in ('Extra', 'UI', 'GUIObjectState'):
+        child = gui.find(tag)
+        if child is None:
+            child = ET.SubElement(gui, tag)
+        gui = child
+    for name in ('Master', 'Cancion_Original', 'Bajo_Quinto', 'Microfono', 'Voz', 'Voz_Segunda'):
+        route = root.find(f"./Routes/Route[@name='{name}']")
+        object_id = 'rtav ' + route.attrib['id']
+        node = gui.find(f"./Object[@id='{object_id}']")
+        if node is None:
+            node = ET.SubElement(gui, 'Object', {'id': object_id})
+        node.set('height', '66' if name == 'Master' else '116')
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
     backup = session.with_name(session.name + '.' + stamp + '.bak')
     shutil.copy2(session, backup)
